@@ -1,8 +1,7 @@
 // 入口 smoke 測試
 // L12-L74 fakeCtx：假 ctx（location / tool.transform + tool.hook / command / session.prompt + session.hook + session.synthetic / event.subscribe 可推送 / rpc.register / plugin.list）
-// L77-L79 案例：plugin.id；L80-L133 案例：覆蓋 read/edit/webfetch、tool/session hook、事件訂閱 3 次、/tk:<feature> /ralph-loop /cancel-ralph、idle 續作走 synthetic、R9 session.deleted 清理後可再次續作、cleanup 可執行
-// L135-L175 案例：E1 read 注入 README、E2 todoNudge off 不續作、系統提示狀態列、rpc status、context hook 刪 skill + 改名
-// L137-L177 案例：E1 read 注入 README、E2 todoNudge off 不續作、系統提示狀態列、rpc status、context hook 刪 skill + 改名
+// L77-L79 案例：plugin.id；L80-L128 案例：覆蓋 read/edit/webfetch、tool/session hook、事件訂閱 3 次、只註冊 /ralph-loop /cancel-ralph（/tk:<feature> 已移到 TUI）、idle 續作走 synthetic、R9 session.deleted 清理後可再次續作、cleanup 可執行
+// L130-L170 案例：E1 read 注入 README、E2 todoNudge off 不續作、系統提示狀態列、rpc status、context hook 刪 skill + 改名
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -89,7 +88,7 @@ describe("plugin entry", () => {
     expect(Object.keys(hooks).sort()).toEqual(["execute.after", "execute.before"]);
     expect(Object.keys(sessionHooks).sort()).toEqual(["context", "experimental.idle"]);
     expect(sessionHooks.context.length).toBe(2);
-    expect(cmds.map((c) => c.name)).toEqual(["tk:inject", "tk:todoNudge", "ralph-loop", "cancel-ralph"]);
+    expect(cmds.map((c) => c.name)).toEqual(["ralph-loop", "cancel-ralph"]);
 
     const idle = (background: unknown[]) => runSessionHook("experimental.idle", { sessionID: "s1", background });
     await idle([]);
@@ -108,13 +107,9 @@ describe("plugin entry", () => {
     expect(nudge.sessionID).toBe("s1");
     expect(nudge.text).toContain("TODO CONTINUATION");
     expect(nudge.text).toContain("[pending] write tests");
-    await cmds[1].execute({ sessionID: "s1", prompt: "/tk:todoNudge", delivery: { kind: "inbox" } });
-    expect((calls[0] as { text: string }).text).toBe("todoNudge: off");
-    await cmds[1].execute({ sessionID: "s1", prompt: "/tk:todoNudge", delivery: { kind: "inbox" } });
-    expect((calls[1] as { text: string }).text).toBe("todoNudge: on");
-    await cmds[3].execute({ sessionID: "s1", prompt: "/cancel-ralph", delivery: { kind: "inbox" } });
-    expect(calls.length).toBe(3);
-    expect((calls[2] as { text: string }).text).toContain("cancelled");
+    await cmds[1].execute({ sessionID: "s1", prompt: "/cancel-ralph", delivery: { kind: "inbox" } });
+    expect(calls.length).toBe(1);
+    expect((calls[0] as { text: string }).text).toContain("cancelled");
     expect(synth.length).toBe(1);
 
     pushEvent({ type: "session.deleted", data: { sessionID: "s1" } });

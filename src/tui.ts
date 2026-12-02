@@ -1,5 +1,5 @@
-// src/tui.ts — TUI 入口（@opencode/plugin/tui）：側欄功能開關列（比照 host 的 MCP 區塊）+ /omo 對話框
-// L3-L8 imports / L10-L11 型別 / L12-L13 paletteOf / L15-L35 featureSection / L37 DialogUi + L39-L46 openFeatureDialog / L48-L91 入口
+// src/tui.ts — TUI 入口（@opencode/plugin/tui）：側欄功能開關列（比照 host 的 MCP 區塊）+ /omo 對話框 + /tk:<feature> 切換（TUI 端直接寫 flags.json、toast 回覆，不送訊息給 agent）
+// L3-L8 imports / L10-L11 型別 / L12-L13 paletteOf / L15-L35 featureSection / L37 DialogUi + L39-L46 openFeatureDialog / L48-L99 入口
 import { Plugin } from "@opencode/plugin/tui";
 import { jsx } from "@opentui/solid/jsx-runtime";
 import { createSignal } from "solid-js";
@@ -78,10 +78,18 @@ export default Plugin.define({
     ctx.keymap.layer(() => ({
       mode: "global",
       commands: [{
-        id: "omo.features", title: "omo-v2: feature switches", description: "Toggle omo-v2 features (same as /tk)",
+        id: "omo.features", title: "omo-v2: feature switches", description: "Toggle omo-v2 features in a dialog",
         group: "omo-v2", palette: true, slash: { name: "omo" },
         run: () => openFeatureDialog(ctx.ui as never, file),
-      }],
+      }, ...statusItems(undefined).map((i) => ({
+        id: `omo.toggle.${i.key}`, title: `omo-v2: toggle ${i.key}`, description: i.description,
+        group: "omo-v2", palette: true as const, slash: { name: `tk:${i.key}` },
+        run: () => {
+          const next = toggleFlag(file, i.key);
+          setFlags(next);
+          ctx.ui.toast.show({ message: `${i.key}: ${next[i.key] ? "on" : "off"}` });
+        },
+      }))],
     }));
     return () => {
       clearInterval(timer);

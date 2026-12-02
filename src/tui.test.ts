@@ -1,5 +1,5 @@
-// src/tui.test.ts — TUI 入口測試（sidebar 功能開關列 + /omo 對話框）
-// L10-L13 mock / L15-L20 helpers（sleep、strings、find）/ L22-L40 fakeTuiCtx / L42-L46 案例 1-2 / L48-L60 案例 3-4 / L62-L86 案例 5-7
+// src/tui.test.ts — TUI 入口測試（sidebar 功能開關列 + /omo 對話框 + /tk:<feature> TUI 端切換）
+// L8-L10 mock / L12-L17 helpers（El、strings、find）/ L19-L39 fakeTuiCtx（含 toast）/ L40-L42 helpers / L44-L48 案例 1 / L50-L69 案例 2 / L71-L81 案例 3 / L83-L91 案例 4 / L93-L106 案例 5 / L108-L123 案例 6 / L125-L133 案例 7
 import { describe, expect, mock, test } from "bun:test";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,6 +22,7 @@ function fakeTuiCtx(picks: Array<string | undefined> = []) {
   const claims: any[] = [];
   const selects: any[] = [];
   const layers: any[] = [];
+  const toasts: any[] = [];
   const state = { disposed: false };
   const ctx = {
     options: { pollMs: 5 },
@@ -30,10 +31,11 @@ function fakeTuiCtx(picks: Array<string | undefined> = []) {
     ui: {
       slot(claim: any) { claims.push(claim); return () => { state.disposed = true; }; },
       dialog: { async select(options: any) { selects.push(options); return picks.shift(); } },
+      toast: { show(options: any) { toasts.push(options); } },
     },
     keymap: { layer(factory: any) { layers.push(factory()); return () => {}; } },
   };
-  return { ctx, claims, selects, layers, state, directory };
+  return { ctx, claims, selects, layers, state, directory, toasts };
 }
 const flagsFile = (directory: string) => join(directory, ".omo-v2", "flags.json");
 const isRow = (e: El) => e.tag === "box" && typeof e.props.onMouseUp === "function";
@@ -101,6 +103,23 @@ describe("tui plugin", () => {
     expect(selects[0].options[0]).toEqual({ title: "inject", description: "README / AGENTS / rules 注入", footer: "on", value: "inject" });
     expect(selects[1].options[0].footer).toBe("off");
     expect(JSON.parse(readFileSync(flagsFile(directory), "utf8"))).toEqual({ inject: false, todoNudge: true });
+    cleanup();
+  });
+  test("/tk:<feature> toggles from the TUI: writes flags and shows a toast, never prompts the agent", async () => {
+    const { ctx, claims, layers, directory, toasts } = fakeTuiCtx();
+    const tui = await load();
+    const cleanup = tui.default.setup(ctx as never) as unknown as () => void;
+    const toggles = layers[0].commands.filter((c: any) => c.slash?.name.startsWith("tk:"));
+    expect(toggles.map((c: any) => c.slash.name)).toEqual(["tk:inject", "tk:todoNudge"]);
+    toggles[0].run();
+    expect(JSON.parse(readFileSync(flagsFile(directory), "utf8"))).toEqual({ inject: false, todoNudge: true });
+    expect(toasts).toEqual([{ message: "inject: off" }]);
+    expect(strings(claims[0].render({ sessionID: "s1" })).join(" ")).toContain("• inject off");
+    toggles[0].run();
+    expect(JSON.parse(readFileSync(flagsFile(directory), "utf8"))).toEqual({ inject: true, todoNudge: true });
+    expect(toasts[1]).toEqual({ message: "inject: on" });
+    toggles[1].run();
+    expect(toasts[2]).toEqual({ message: "todoNudge: off" });
     cleanup();
   });
   test("without a location nothing is claimed", async () => {
