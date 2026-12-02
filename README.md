@@ -66,7 +66,7 @@ cd s12ryt-oh-my-opencodev2 && bun install
 }
 ```
 
-需求：OpenCode 2 CLI（`npm i -g @opencode/cli`，CI 驗證版本 2.4.3）、bun、`@opencode/plugin ^2.0.4`、`@opencode/schema ^2.4.3`、`sharp`（圖片縮放）。
+需求：OpenCode 2 CLI（`npm i -g @opencode/cli`，CI 驗證版本 2.4.3）、bun、`@opencode/plugin ^2.0.4`、`@opencode/schema ^2.4.3`、`sharp`（圖片縮放）、`solid-js`（TUI 狀態列入口 `src/tui.ts` 執行期需要；0.1.1 起列為正式依賴）。
 
 資料目錄 `<專案>/.omo-v2/`：`flags.json`（開關狀態）、`tool-output/`（截斷全文）、`images/`（縮圖快取）。
 

@@ -8,10 +8,10 @@
         "@opencode/plugin": "^2.0.4",
         "@opencode/schema": "2.4.3",
         "sharp": "^0.35.6",
+        "solid-js": "^1.9.17",
       },
       "devDependencies": {
         "@types/bun": "^1.4.5",
-        "solid-js": "1.9.17",
         "typescript": "^7.0.2",
       },
     },

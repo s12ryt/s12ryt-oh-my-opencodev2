@@ -1,6 +1,6 @@
 {
   "name": "@s12ryt/oh-my-opencodev2",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "OpenCode 2 plugin: omo-style read/edit, tool guards, todo continuation, notifications, skill tools, feature flags, status line",
   "type": "module",
   "license": "MIT",
@@ -24,11 +24,11 @@
   "dependencies": {
     "@opencode/plugin": "^2.0.4",
     "@opencode/schema": "2.4.3",
-    "sharp": "^0.35.6"
+    "sharp": "^0.35.6",
+    "solid-js": "^1.9.17"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
-    "solid-js": "1.9.17",
     "typescript": "^7.0.2"
   }
 }
