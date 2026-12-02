@@ -18,7 +18,7 @@ OpenCode 2（`@opencode/plugin` 2.x）本機插件，把 oh-my-openagent（omo�
 | A7 | 寫入 `.json` 自動修尾逗號 / 圍欄；程式碼檔案 `/* */` 未閉合提出警告 | `hooks/recovery.ts` |
 | B | `/ralph-loop`、`/cancel-ralph`；session idle 且 todo 有未完成項目時自動以 synthetic 訊息續作（冷卻 5 秒、停滯 3 次或連續失敗 5 次停止），受 `todoNudge` 開關 | `todo-continuation.ts`、`ralph-command.ts` |
 | C | session idle 1.5 秒後桌面通知（Windows toast / macOS osascript / Linux notify-send）；背景任務結束通知父 session | `notify.ts` |
-| C + E | 狀態列：系統提示附加開關狀態、RPC `s12ryt-omo-v2.status`、TUI `prompt.footer.status` | `status.ts`、`statusline.ts`、`tui.ts` |
+| C + E | 狀態列：系統提示附加開關狀態、RPC `s12ryt-omo-v2.status`、TUI `prompt.footer.status`（每個功能一列「• 名稱 on/off」，綠點 = on、灰點 = off）與 `/omo` 開關對話框 | `status.ts`、`statusline.ts`、`tui.ts` |
 | D | `skill_find` / `skill_use` / `skill_resource` 三工具，並移除內建 `skill` 工具 | `skill-tools.ts` |
 | G | `milestone_artifact_search` 改名為 `artifact_search` | `rename-tools.ts` |
 | F | 啟動後 5 秒檢查 npm 相依插件是否有新版，有則通知（不安裝） | `update-check.ts` |
@@ -83,6 +83,7 @@ cd s12ryt-oh-my-opencodev2 && bun install
 ## 指令
 
 - `/tk <feature> on|off|status`：功能開關（`inject`、`todoNudge`）
+- `/omo`（TUI）：功能開關對話框，↑↓ 選功能、Enter 切換、Esc 關閉；輸入框 footer 的「omo-v2」也可點擊開啟。尚未執行過 `/tk` 時 footer 以預設值（全 on）顯示。
 - `/ralph-loop`：重新啟動本 session 的 todo 自動續作
 - `/cancel-ralph`：停止本 session 的自動續作（session 結束後恢復預設）
 
