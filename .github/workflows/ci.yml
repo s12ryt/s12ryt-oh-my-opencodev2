@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# 真實 session smoke 需要 secrets：SMOKE_MODEL（如 openrouter/xxx）、SMOKE_PROVIDER（provider id）、SMOKE_API_KEY；未設定時該步驟 skipped
+env:
+  SMOKE_MODEL: ${{ secrets.SMOKE_MODEL }}
+  SMOKE_PROVIDER: ${{ secrets.SMOKE_PROVIDER }}
+  SMOKE_API_KEY: ${{ secrets.SMOKE_API_KEY }}
+  OPENCODE_CLI_VERSION: "2.4.3"
+
+jobs:
+  verify:
+    name: OpenCode V2 校驗
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies (frozen lockfile)
+        run: bun install --frozen-lockfile
+
+      - name: Unit tests (bun test)
+        run: bun test
+
+      - name: Type check (tsc --noEmit)
+        run: bunx tsc --noEmit
+
+      - name: Import smoke (plugin + tui entry)
+        run: |
+          bun -e "const m = await import('./src/index.ts'); if (m.default.id !== 's12ryt-oh-my-opencodev2') throw new Error('bad plugin id'); if (typeof m.default.setup !== 'function') throw new Error('no setup'); console.log('plugin import ok')"
+          bun -e "const t = await import('./src/tui.ts'); if (t.default.id !== 's12ryt-oh-my-opencodev2') throw new Error('bad tui id'); console.log('tui import ok')"
+
+      - name: Install OpenCode 2 CLI (@opencode/cli)
+        run: npm i -g "@opencode/cli@$OPENCODE_CLI_VERSION"
+
+      - name: CLI version
+        run: |
+          opencode --version | tee version.txt
+          grep -q "$OPENCODE_CLI_VERSION" version.txt
+
+      - name: Plugin config load check (local directory plugin via OPENCODE_CONFIG)
+        run: |
+          mkdir -p .ci
+          printf '{ "plugins": [{ "package": "%s" }] }\n' "$GITHUB_WORKSPACE" > .ci/opencode.json
+          OPENCODE_CONFIG="$GITHUB_WORKSPACE/.ci/opencode.json" opencode debug config 2>&1 | tee debug-config.txt
+          grep -q "opencode.json" debug-config.txt
+
+      - name: CLI boots with plugin config (opencode models --standalone)
+        run: |
+          OPENCODE_CONFIG="$GITHUB_WORKSPACE/.ci/opencode.json" opencode models --standalone > models.txt 2>&1
+          test -s models.txt
+          echo "models listed: $(wc -l < models.txt)"
+
+      - name: Real session smoke (plugin setup + tools register in a live session)
+        if: env.SMOKE_MODEL != ''
+        run: |
+          opencode auth login "$SMOKE_PROVIDER" --method api --answer api_key="$SMOKE_API_KEY"
+          cd "$GITHUB_WORKSPACE"
+          OPENCODE_CONFIG="$GITHUB_WORKSPACE/.ci/opencode.json" opencode run --standalone --print-logs --log-level debug --model "$SMOKE_MODEL" --auto "Reply with exactly: OK" 2>&1 | tee smoke.log
+          grep -q "s12ryt-oh-my-opencodev2" smoke.log
+
+      - name: Smoke skipped notice
+        if: env.SMOKE_MODEL == ''
+        run: echo "skipped: SMOKE_MODEL / provider key not set (set SMOKE_MODEL, SMOKE_PROVIDER, SMOKE_API_KEY secrets to run the live session smoke)"

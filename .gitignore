@@ -1,0 +1,9 @@
+node_modules/
+.omo-v2/
+*.log
+.DS_Store
+.ci/
+version.txt
+debug-config.txt
+models.txt
+smoke.log
