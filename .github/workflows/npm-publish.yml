@@ -36,6 +36,11 @@ jobs:
       - name: Point publishConfig at npm (runner only)
         run: npm pkg set publishConfig.registry=https://registry.npmjs.org/ publishConfig.access=public
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
       - name: Pack contents (dry run)
         run: npm pack --dry-run
 
