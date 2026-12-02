@@ -69,4 +69,5 @@ jobs:
 
       - name: Smoke skipped notice
         if: env.SMOKE_MODEL == ''
-        run: echo "skipped: SMOKE_MODEL / provider key not set (set SMOKE_MODEL, SMOKE_PROVIDER, SMOKE_API_KEY secrets to run the live session smoke)"
+        run: |
+          echo "skipped: SMOKE_MODEL / provider key not set (set SMOKE_MODEL, SMOKE_PROVIDER, SMOKE_API_KEY secrets to run the live session smoke)"
