@@ -59,7 +59,7 @@ cd s12ryt-oh-my-opencodev2 && bun install
 
 | 組 | 功能 | 怎麼用 | 實現位置 |
 |---|---|---|---|
-| E | 功能開關 | `/tk:<feature>` 切換（輸入一次切換一次）；`/tk status` 查看狀態；TUI 側欄「omo-v2」區塊點列切換；`/omo` 對話框 | `flags.ts`、`tk-command.ts`、`statusline.ts`、`tui.ts` |
+| E | 功能開關 | `/tk:<feature>` 切換（輸入一次切換一次；輸入 `/tk` 只列出 `/tk:inject`、`/tk:todoNudge` 兩個候選）；TUI 側欄「omo-v2」區塊點列切換；`/omo` 對話框 | `flags.ts`、`tk-command.ts`、`statusline.ts`、`tui.ts` |
 | E1 | 讀檔注入 README / AGENTS / 規則 | 自動（`read` 後附加），受 `inject` 開關 | `inject.ts` |
 | A1 | 覆蓋 `read` / `edit` | 自動（取代內建工具） | `tools/read.ts`、`tools/edit.ts`、`hooks/image.ts` |
 | A2 | 工具輸出截斷 | 自動 | `hooks/truncate.ts` |
@@ -78,25 +78,25 @@ cd s12ryt-oh-my-opencodev2 && bun install
 
 ## 各功能說明（怎麼用、在哪裡實現）
 
-### E. 功能開關：`/tk`、側欄開關列、`/omo`
+### E. 功能開關：`/tk:<feature>`、側欄開關列、`/omo`
 
 - **用途**：即時開關下列功能，狀態存在 `<專案>/.omo-v2/flags.json`。目前兩個開關：`inject`（E1 讀檔注入）、`todoNudge`（B todo 自動續作）。兩者預設都是 on。
 - **怎麼用**：
   - /tk:inject、/tk:todoNudge：切換該功能，輸入一次切換一次（on → off → on），並回覆新狀態（如 inject: off）。
-  - /tk status 顯示每個開關與說明；/tk inject off、/tk todoNudge on 可直接指定目標狀態。
-  - TUI 側欄最下方「omo-v2」區塊（附加在內建 MCP、Todo 區塊之後）：每個功能一列「• 名稱 on/off」，綠點 = on、灰點 = off；**點該列直接切換**，點標題折疊 / 展開；狀態每秒輪詢一次，所以 `/tk` 改了也會跟著變。
+  - 沒有裸 `/tk` 指令：輸入 `/tk` 時，TUI 指令候選只會列出 `/tk:inject`、`/tk:todoNudge` 兩個。
+  - TUI 側欄最下方「omo-v2」區塊（附加在內建 MCP、Todo 區塊之後）：每個功能一列「• 名稱 on/off」，綠點 = on、灰點 = off；**點該列直接切換**，點標題折疊 / 展開；狀態每秒輪詢一次，所以 `/tk:<feature>` 改了也會跟著變。
   - `/omo`（或命令面板搜「omo-v2: feature switches」）：選單列出每個功能與說明，Enter 切換並重新整理，Esc 關閉。
   - 尚未執行過任何切換時 `flags.json` 不存在，全部以預設 on 顯示。
 - **實現位置**：
   - `src/flags.ts`：`FEATURES`（開關清單與說明，新增開關只要加一列）、`createFlagStore(file)`（讀寫 `flags.json`，以檔案 mtime / size 快取避免重複讀檔）、`formatStatus`。
-  - `src/tk-command.ts`：`makeTkToggleCommands(store, reply)` 為每個功能產生 `/tk:<feature>` 切換指令（TUI 以指令名完全比對，`/` 後到第一個空白即指令名，所以冒號是名稱的一部分）；`makeTkCommand(store, reply)` 產生 `/tk`，由 `src/index.ts` 以 `ctx.command.transform` 註冊；回覆以 `ctx.session.prompt` 送回 session。
+  - `src/tk-command.ts`：`makeTkToggleCommands(store, reply)` 為每個功能產生 `/tk:<feature>` 切換指令（TUI 以指令名完全比對，`/` 後到第一個空白即指令名，所以冒號是名稱的一部分）；`src/index.ts` 以 `ctx.command.transform` 註冊；回覆以 `ctx.session.prompt` 送回 session。
   - `src/statusline.ts`：`readFlags(file)`（含 stat 快取）、`statusItems(flags)`、`statusLine(flags)`、`toggleFlag(file, key)`（TUI 端直接寫 `flags.json`；server 端的 store 靠 stat 快取看到變更）。
   - `src/tui.ts`（TUI 入口，`@opencode/plugin/tui` 的 `Plugin.define`）：`ctx.ui.slot({ append: "sidebar.content" })` 掛上 `featureSection`（比照 host 內建 MCP 區塊的排版與取色 `theme.surface("dialog")`）；`ctx.keymap.layer` 註冊 `/omo`（`ctx.ui.dialog.select`）；`setInterval` 輪詢 `readFlags` 更新 signal。
 
 ### E1. 讀檔注入（README / AGENTS.md / 規則檔）
 
 - **用途**：模型用 `read` 讀檔時，自動在輸出尾端附加該目錄往上找到的 `AGENTS.md`、`README.md`，以及符合條件的規則檔，讓模型不必另外讀專案說明。
-- **怎麼用**：自動；`/tk inject off` 可關閉。
+- **怎麼用**：自動；`/tk:inject` 可關閉。
 - **實現位置**：`src/inject.ts` 的 `attachInjectors(tool, store, { rootDir })`，以 `ctx.tool.hook("execute.after")` 攔 `read` 的結果。每個 session 每個目錄只注入一次（`session.deleted` 時清除）。附加格式：
   - `[Directory Context: <AGENTS.md 絕對路徑>]`
   - `[Project README: <README.md 絕對路徑>]`
@@ -145,7 +145,7 @@ cd s12ryt-oh-my-opencodev2 && bun install
 ### B. todo 自動續作（`/ralph-loop`、`/cancel-ralph`）
 
 - **用途**：session 閒置（模型停下來）但 todo 清單還有未完成項目時，自動送一段系統指示要模型繼續做，直到全部完成。omo 原版的 ralph loop 已棄用，這裡移植的是它現行的 `todo-continuation-enforcer`。
-- **怎麼用**：預設啟用（可用 `/tk todoNudge off` 關閉）。`/cancel-ralph` 停止本 session 的自動續作；`/ralph-loop` 重新啟動。停止狀態以 session 為單位，session 結束即恢復。
+- **怎麼用**：預設啟用（可用 `/tk:todoNudge` 關閉）。`/cancel-ralph` 停止本 session 的自動續作；`/ralph-loop` 重新啟動。停止狀態以 session 為單位，session 結束即恢復。
 - **實現位置**：`src/todo-continuation.ts`
   - `attachTodoContinuation(session, tool, state, nudge, options)`：`ctx.session.hook("experimental.idle")`（背景工作仍在執行時不續作）＋ `ctx.tool.hook("execute.after")` 追蹤 `todowrite` 的清單（V2 沒有 todo API）。
   - `decide(state, now, backgroundCount)` 決定是否續作：已停止 / 全部完成 / 無 todo → 跳過；冷卻 5 秒（失敗每次加倍，最多 2⁵）；同一清單連續 3 次未變化（停滯）或連續失敗 5 次 → 停止（5 分鐘後重置）。
@@ -206,7 +206,7 @@ cd s12ryt-oh-my-opencodev2 && bun install
 
 | 路徑 | 內容 | 使用者 | 寫入者 |
 |---|---|---|---|
-| `flags.json` | 功能開關（`inject`、`todoNudge`） | E（`/tk`、TUI、系統提示狀態列） | `/tk:<feature>`、`/tk`、`/omo`、側欄點擊 |
+| `flags.json` | 功能開關（`inject`、`todoNudge`） | E（`/tk:<feature>`、TUI、系統提示狀態列） | `/tk:<feature>`、`/omo`、側欄點擊 |
 | `tool-output/` | 被截斷的工具輸出全文 | A2 | A2 |
 | `images/` | 縮圖快取 | A1 | A1 |
 | `notify/` | 通知去重 claim（5 秒） | C | C |
@@ -219,7 +219,7 @@ src/
   index.ts            入口：Plugin.define，setup 接上所有模組，cleanup 釋放
   tui.ts              TUI 入口（@opencode/plugin/tui）：側欄開關列 + /omo 對話框
   flags.ts            開關定義與 flags.json 存取
-  tk-command.ts       /tk、/tk:<feature> 指令
+  tk-command.ts       /tk:<feature> 切換指令
   statusline.ts       TUI 用：readFlags / statusItems / statusLine / toggleFlag
   status.ts           系統提示狀態列 + RPC status
   todo-continuation.ts  B：todo 自動續作

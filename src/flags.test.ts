@@ -1,47 +1,14 @@
 // flags.test.ts — 驗證對象：
-//   parseTk：/tk 參數解析（status / <feature> on|off / 錯誤）        L10-L28
-//   createFlagStore：開關讀取、設定、JSON 持久化、損壞檔回預設        L30-L62
-//   formatStatus：狀態文字含每個功能與 on/off                       L72-L82
-//   mtime cache（R2）：外部改寫 / 刪檔後仍可見                      L84-L104
+//   createFlagStore：開關讀取、設定、JSON 持久化、損壞檔回預設        L14-L39
+//   formatStatus：狀態文字含每個功能與 on/off                       L41-L52
+//   mtime cache（R2）：外部改寫 / 刪檔後仍可見                      L54-L73
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FEATURES, createFlagStore, formatStatus, parseTk } from "./flags";
+import { FEATURES, createFlagStore, formatStatus } from "./flags";
 
 const dir = () => mkdtempSync(join(tmpdir(), "omo-flags-"));
-
-describe("parseTk", () => {
-  test("status 回傳 status 類型", () => {
-    expect(parseTk("status")).toEqual({ kind: "status" });
-  });
-
-  test("空白參數視為 status", () => {
-    expect(parseTk("")).toEqual({ kind: "status" });
-    expect(parseTk("   ")).toEqual({ kind: "status" });
-  });
-
-  test("<feature> on|off 回傳 set 類型", () => {
-    expect(parseTk("inject on")).toEqual({ kind: "set", feature: "inject", value: true });
-    expect(parseTk("todoNudge off")).toEqual({ kind: "set", feature: "todoNudge", value: false });
-  });
-
-  test("大小寫與多餘空白不影響解析", () => {
-    expect(parseTk("  INJECT   ON ")).toEqual({ kind: "set", feature: "inject", value: true });
-  });
-
-  test("未知功能回傳 error", () => {
-    const r = parseTk("nope on");
-    expect(r.kind).toBe("error");
-    expect(r.kind === "error" && /unknown feature/.test(r.message)).toBe(true);
-  });
-
-  test("非 on/off 的值回傳 error", () => {
-    const r = parseTk("inject maybe");
-    expect(r.kind).toBe("error");
-    expect(r.kind === "error" && /on|off/.test(r.message)).toBe(true);
-  });
-});
 
 describe("createFlagStore", () => {
   test("無檔案時每個功能預設為 on", () => {

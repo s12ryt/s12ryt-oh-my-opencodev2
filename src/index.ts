@@ -1,8 +1,8 @@
 // s12ryt-oh-my-opencodev2 入口（omo 功能的 V2 移植）
 // L32    plugin id 常數
-// L34-L105 setup：flags 持久化、skill 掃描、A2–A7 工具治理 hook、E1 read 注入（受 inject 開關）、B todo 續作（experimental.idle + synthetic，受 todoNudge 開關、claim 防多實例重複）、
+// L34-L104 setup：flags 持久化、skill 掃描、A2–A7 工具治理 hook、E1 read 注入（受 inject 開關）、B todo 續作（experimental.idle + synthetic，受 todoNudge 開關、claim 防多實例重複）、
 //                C 桌面通知（session.idle 延遲通知 + 子 session 背景任務 → 父 session synthetic；claim 防多實例重複）、F 相依套件更新檢查、狀態列（系統提示 context hook + rpc status）、
-//                D context hook 刪除內建 skill 工具 + G milestone_artifact_search 改名 artifact_search、覆蓋 read/edit/webfetch、註冊 skill 三工具與 /tk、/tk:<feature> 切換 /ralph-loop /cancel-ralph、
+//                D context hook 刪除內建 skill 工具 + G milestone_artifact_search 改名 artifact_search、覆蓋 read/edit/webfetch、註冊 skill 三工具與 /tk:<feature> 切換、/ralph-loop、/cancel-ralph、
 //                R9 session.deleted 統一清理（continuation / write-guard / inject 快取）、cleanup
 import { Plugin } from "@opencode/plugin";
 import { existsSync } from "node:fs";
@@ -22,7 +22,7 @@ import { makeSkillTools, removeBuiltinSkill, scanSkills } from "./skill-tools";
 import { renameTool } from "./rename-tools";
 import { attachSessionCleanup } from "./session-cleanup";
 import { attachStatus, rpcDefinition, rpcHandlers } from "./status";
-import { makeTkCommand, makeTkToggleCommands } from "./tk-command";
+import { makeTkToggleCommands } from "./tk-command";
 import { attachTodoContinuation, createContinuationState, getIncompleteCount } from "./todo-continuation";
 import type { CommandInvocation } from "./types";
 import { makeEditTool } from "./tools/edit";
@@ -88,8 +88,7 @@ export default Plugin.define({
         for (const t of skillTools) ed.add(t as never);
       }),
       await ctx.command.transform((ed) => {
-        ed.add(makeTkCommand(store, reply));
-for (const c of makeTkToggleCommands(store, reply)) ed.add(c);
+        for (const c of makeTkToggleCommands(store, reply)) ed.add(c);
         for (const c of makeRalphCommands(continuation, reply)) ed.add(c);
       }),
     ];
