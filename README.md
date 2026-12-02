@@ -25,6 +25,25 @@ OpenCode 2（`@opencode/plugin` 2.x）本機插件，把 oh-my-openagent（omo�
 
 ## 安裝
 
+### 方式一：GitHub Packages（npm registry，需驗證）
+
+套件發布在 GitHub Packages（`npm.pkg.github.com`），名稱 `@s12ryt/oh-my-opencodev2`。GitHub Packages 即使是公開套件也要求以個人存取權杖（PAT，需 `read:packages` 權限）驗證，請先在 `~/.npmrc` 加入：
+
+```ini
+@s12ryt:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=<你的 PAT>
+```
+
+再以 OpenCode 2 CLI 安裝：
+
+```bash
+opencode plugin add @s12ryt/oh-my-opencodev2
+```
+
+或直接在 `opencode.json` 的 `plugins` 加入 `{ "package": "@s12ryt/oh-my-opencodev2" }`。
+
+### 方式二：本機目錄
+
 ```bash
 git clone https://github.com/s12ryt/s12ryt-oh-my-opencodev2.git
 cd s12ryt-oh-my-opencodev2 && bun install
@@ -68,12 +87,21 @@ bunx tsc --noEmit # 型別檢查
 
 ## CI / 驗證
 
-`.github/workflows/ci.yml` 於 push / pull_request 執行（ubuntu-latest）：
+`.github/workflows/ci.yml` 於 push / pull_request / Release 執行（ubuntu-latest）：
 
 1. `bun install --frozen-lockfile` → `bun test` → `bunx tsc --noEmit` → 匯入 smoke（`src/index.ts` 與 `src/tui.ts` 可載入且 id 正確）
 2. 安裝 `@opencode/cli@2.4.3`（OpenCode 2 CLI）→ `opencode --version` 含 2.4.3
 3. 以 `OPENCODE_CONFIG` 指向含本插件路徑的 `opencode.json`，`opencode debug config` 確認設定已載入、`opencode models --standalone` 確認 CLI 能帶著插件設定啟動
 4. 真實 session smoke：設定 repo secrets `SMOKE_MODEL`（如 `openrouter/<model>`）、`SMOKE_PROVIDER`、`SMOKE_API_KEY` 後，`opencode run --standalone` 實際跑一輪並驗證 log 含插件 id；未設定 secrets 時此步驟 skipped
+
+## 發布
+
+1. 更新 `package.json` 的 `version`，commit 並 push 到 `main`
+2. 在 GitHub 建立 Release，tag 必須為 `v<version>`（例如 `v0.1.0`）
+3. Release 發布後，`ci.yml` 的 `publish` job 會在 `verify`（bun test / tsc / OpenCode V2 校驗）通過後自動 `npm publish` 到 GitHub Packages（使用內建 `GITHUB_TOKEN`，不需額外 secret；tag 與版本不一致會直接失敗）
+4. 套件頁面：https://github.com/users/s12ryt/packages
+
+註：GitHub Packages 的 npm registry 不支援 npm provenance attestation，因此發布不附加 `--provenance`。
 
 ## 來源
 

@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  release:
+    types: [published]
 
 # 真實 session smoke 需要 secrets：SMOKE_MODEL（如 openrouter/xxx）、SMOKE_PROVIDER（provider id）、SMOKE_API_KEY；未設定時該步驟 skipped
 env:
@@ -71,3 +73,32 @@ jobs:
         if: env.SMOKE_MODEL == ''
         run: |
           echo "skipped: SMOKE_MODEL / provider key not set (set SMOKE_MODEL, SMOKE_PROVIDER, SMOKE_API_KEY secrets to run the live session smoke)"
+
+  # T13：GitHub Release 發布時，verify 通過後自動 npm publish 到 GitHub Packages（scoped @s12ryt/*；GITHUB_TOKEN 即可）
+  publish:
+    name: Publish to GitHub Packages
+    needs: verify
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check release tag matches package.json version
+        run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://npm.pkg.github.com
+
+      - name: Pack contents (dry run)
+        run: npm pack --dry-run
+
+      - name: npm publish (GitHub Packages)
+        run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
