@@ -1,12 +1,16 @@
 {
   "name": "@s12ryt/oh-my-opencodev2",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "OpenCode 2 plugin: omo-style read/edit, tool guards, todo continuation, notifications, skill tools, feature flags, status line",
-  "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/s12ryt/s12ryt-oh-my-opencodev2.git"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tui": "./src/tui.ts"
   },
   "files": [
     "src"
@@ -14,21 +18,18 @@
   "publishConfig": {
     "registry": "https://npm.pkg.github.com"
   },
-  "exports": {
-    ".": "./src/index.ts",
-    "./tui": "./src/tui.ts"
-  },
-  "scripts": {
-    "test": "bun test"
-  },
   "dependencies": {
     "@opencode/plugin": "^2.0.4",
     "@opencode/schema": "2.4.3",
-    "sharp": "^0.35.6",
-    "solid-js": "^1.9.17"
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
+    "@opentui/solid": "0.9.12",
     "@types/bun": "^1.4.5",
+    "solid-js": "1.9.17",
     "typescript": "^7.0.2"
+  },
+  "scripts": {
+    "test": "bun test"
   }
 }

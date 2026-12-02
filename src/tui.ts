@@ -2,7 +2,7 @@
 // L10-L21  tui 入口：Plugin.define，於 prompt.footer.status slot 顯示狀態列
 
 import { Plugin } from "@opencode/plugin/tui";
-import { jsx } from "solid-js/h/jsx-runtime";
+import { jsx } from "@opentui/solid/jsx-runtime";
 import { join } from "node:path";
 import { readFlags, statusLine } from "./statusline";
 

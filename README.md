@@ -66,7 +66,7 @@ cd s12ryt-oh-my-opencodev2 && bun install
 }
 ```
 
-需求：OpenCode 2 CLI（`npm i -g @opencode/cli`，CI 驗證版本 2.4.3）、bun、`@opencode/plugin ^2.0.4`、`@opencode/schema ^2.4.3`、`sharp`（圖片縮放）、`solid-js`（TUI 狀態列入口 `src/tui.ts` 執行期需要；0.1.1 起列為正式依賴）。
+需求：OpenCode 2 CLI（`npm i -g @opencode/cli`，CI 驗證版本 2.4.3）、bun、`@opencode/plugin ^2.0.4`、`@opencode/schema ^2.4.3`、`sharp`（圖片縮放）。TUI 狀態列入口 `src/tui.ts` 使用 host 載入 TUI 外掛時提供的 `@opentui/solid`（jsx-runtime），不隨套件安裝 `solid-js` / `@opentui`（僅列 devDependencies 供型別檢查）。不可改用 `solid-js/h/jsx-runtime`（Solid 的 DOM runtime）：TUI 行程沒有 `Element`，會讓 slot crash（0.1.2 修正）。
 
 資料目錄 `<專案>/.omo-v2/`：`flags.json`（開關狀態）、`tool-output/`（截斷全文）、`images/`（縮圖快取）。
 
