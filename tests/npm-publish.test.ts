@@ -40,6 +40,11 @@ describe("npm-publish.yml (publish steps)", () => {
     expect(wf).toContain("npm view");
     expect(wf).toContain(`${pkg.name}@`);
   });
+  it("tolerates npm staging the first publish of a new package (notice instead of failure)", () => {
+    expect(wf).toContain("Staged Packages");
+    expect(wf).toContain("npm stage list");
+    expect(wf).toContain("::notice");
+  });
 });
 
 describe("README.md (npm publish docs)", () => {

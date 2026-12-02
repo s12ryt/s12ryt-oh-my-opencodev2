@@ -49,5 +49,13 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      - name: Verify published version
-        run: npm view "@s12ryt/oh-my-opencodev2@$(node -p "require('./package.json').version")" version --registry https://registry.npmjs.org
+      - name: Verify published version (poll; new packages may be staged for approval)
+        run: |
+          spec="@s12ryt/oh-my-opencodev2@$(node -p "require('./package.json').version")"
+          for i in $(seq 1 20); do
+            if v=$(npm view "$spec" version --registry https://registry.npmjs.org 2>/dev/null) && [ -n "$v" ]; then
+              echo "published: $spec ($v)"; exit 0
+            fi
+            sleep 15
+          done
+          echo "::notice title=npm staged::$spec is not live yet. npm stages the first publish of a new package: open npmjs.com > Staged Packages (or run: npm stage list) and approve it with 2FA."
