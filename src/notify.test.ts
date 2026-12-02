@@ -9,6 +9,9 @@
 // L183 formatBackgroundNotification / createPendingNotifications / attachNotifications
 // L83-L96 attachNotifications
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   PERMISSION_MESSAGE,
   QUESTION_MESSAGE,
@@ -149,32 +152,33 @@ describe("createNotificationHandler", () => {
   };
   test("idle schedules the ready notification, later activity cancels it", async () => {
     const { handler, sent } = setup({ describe: async () => ({ sessionTitle: "Fix bug" }) });
-    await handler({ type: "session.idle", properties: { sessionID: "s1" } });
-    await handler({ type: "message.updated", properties: { info: { sessionId: "s1" } } });
+    await handler({ type: "session.idle", data: { sessionID: "s1" } });
+    await handler({ type: "session.execution.started", data: { sessionID: "s1" } });
     await sleep(45);
     expect(sent).toHaveLength(1);
     expect(sent[0].title).toBe("OpenCode · Fix bug");
     expect(sent[0].message).toBe(READY_MESSAGE);
     const b = setup();
-    await b.handler({ type: "session.idle", properties: { sessionID: "s1" } });
+    await b.handler({ type: "session.idle", data: { sessionID: "s1" } });
     await sleep(15);
-    await b.handler({ type: "message.part.delta", properties: { part: { sessionID: "s1" } } });
+    await b.handler({ type: "session.step.started", data: { sessionID: "s1" } });
     await sleep(45);
     expect(b.sent).toHaveLength(0);
   });
-  test("question tools notify immediately, permission hints and events use the permission message", async () => {
+  test("question tool calls and ask permissions notify immediately, other calls only mark activity", async () => {
     const { handler, sent } = setup();
-    await handler({ type: "tool.execute.before", properties: { sessionID: "s1", name: "ask_user_question", args: { questions: [{ question: "Which color?" }] } } });
-    await handler({ type: "tool.execute.before", properties: { sessionID: "s1", tool: "question", args: { questions: [{ question: "Approve this permission?" }] } } });
-    await handler({ type: "permission.ask", properties: { sessionID: "s1" } });
-    await handler({ type: "tool.execute.before", properties: { sessionID: "s1", tool: "bash", args: { command: "ls" } } });
+    await handler({ type: "session.tool.called", data: { sessionID: "s1", tool: "ask_user_question", input: { questions: [{ question: "Which color?" }] } } });
+    await handler({ type: "session.tool.called", data: { sessionID: "s1", tool: "question", input: { questions: [{ question: "Approve this permission?" }] } } });
+    await handler({ type: "session.permissions", data: { sessionID: "s1", permissions: [{ action: "bash", resource: "*", effect: "ask" }] } });
+    await handler({ type: "session.permissions", data: { sessionID: "s1", permissions: [{ action: "edit", resource: "*", effect: "allow" }] } });
+    await handler({ type: "session.tool.called", data: { sessionID: "s1", tool: "bash", input: { command: "ls" } } });
     expect(sent.map((s) => s.message)).toEqual([QUESTION_MESSAGE, PERMISSION_MESSAGE, PERMISSION_MESSAGE]);
   });
   test("session.deleted resets the scheduler and shouldNotify can silence a session", async () => {
     const { handler, sent } = setup({ shouldNotify: (id) => id !== "sub1" });
-    await handler({ type: "session.deleted", properties: { sessionID: "s1" } });
-    await handler({ type: "session.idle", properties: { sessionID: "sub1" } });
-    await handler({ type: "session.idle", properties: { sessionID: "s1" } });
+    await handler({ type: "session.deleted", data: { sessionID: "s1" } });
+    await handler({ type: "session.idle", data: { sessionID: "sub1" } });
+    await handler({ type: "session.idle", data: { sessionID: "s1" } });
     await sleep(45);
     expect(sent.map((s) => s.sessionID)).toEqual(["s1"]);
   });
@@ -190,13 +194,16 @@ describe("background notifications", () => {
     expect(pending.take("p1")).toBe("first\n\nsecond");
     expect(pending.take("p1")).toBeUndefined();
   });
-  test("attachNotifications notifies the desktop and wakes the parent with resume false", async () => {
+  test("attachNotifications notifies the desktop for background work and wakes the parent with resume false", async () => {
     const { calls, run } = fakeRun();
     const synthetic: unknown[] = [];
     const events = [
-      { type: "session.shell.ended", properties: { sessionID: "c1", parentID: "p1", kind: "shell" } },
-      { type: "session.execution.failed", properties: { sessionID: "c2", parentID: "p1" } },
-      { type: "session.idle", properties: { sessionID: "p1" } },
+      { type: "session.created", data: { sessionID: "c1", parentID: "p1" } },
+      { type: "session.created", data: { sessionID: "c2", parentID: "p1" } },
+      { type: "session.shell.ended", data: { sessionID: "c1", shell: { status: "exited" } } },
+      { type: "session.execution.failed", data: { sessionID: "c2" } },
+      { type: "session.execution.succeeded", data: { sessionID: "p1" } },
+      { type: "session.idle", data: { sessionID: "p1" } },
     ];
     const cleanup = attachNotifications(
       { subscribe: () => (async function* () { for (const e of events) yield e; })() },
@@ -206,9 +213,23 @@ describe("background notifications", () => {
     await sleep(60);
     expect(calls).toHaveLength(3);
     expect(synthetic).toEqual([
-      { sessionID: "p1", text: "[background] shell succeeded in session c1", resume: false },
+      { sessionID: "p1", text: "[background] shell exited in session c1", resume: false },
       { sessionID: "p1", text: "[background] execution failed in session c2", resume: false },
     ]);
     cleanup();
+  });
+  test("two plugin instances sharing a claim directory send one toast per notification", async () => {
+    const a = fakeRun();
+    const b = fakeRun();
+    const claimDir = join(mkdtempSync(join(tmpdir(), "omo-notify-")), "claims");
+    const events = [{ type: "session.idle", data: { sessionID: "s1" } }];
+    const subscribe = () => (async function* () { for (const e of events) yield e; })();
+    const session = { synthetic: async () => {} };
+    const cleanupA = attachNotifications({ subscribe }, session, { run: a.run, platform: "win32", delay: 10, grace: 5, claimDir });
+    const cleanupB = attachNotifications({ subscribe }, session, { run: b.run, platform: "win32", delay: 10, grace: 5, claimDir });
+    await sleep(60);
+    expect(a.calls.length + b.calls.length).toBe(1);
+    cleanupA();
+    cleanupB();
   });
 });

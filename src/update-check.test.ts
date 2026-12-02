@@ -80,7 +80,7 @@ describe("formatUpdateNotice", () => {
 
 describe("attachUpdateCheck", () => {
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  const created = (sessionID: string, parentID?: string) => ({ type: "session.created", properties: { info: { id: sessionID, parentID } } });
+  const created = (sessionID: string, parentID?: string) => ({ type: "session.created", data: { sessionID, parentID } });
   const pluginList = async () => [{ source: { type: "package", target: "micode", version: "0.10.0" } }] as never[];
   const fetchImpl: FetchLike = async () => new Response(JSON.stringify({ latest: "0.12.1" }), { status: 200 });
 

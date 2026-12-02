@@ -1,7 +1,7 @@
 // s12ryt-oh-my-opencodev2 入口（omo 功能的 V2 移植）
-// L31    plugin id 常數
-// L35-L103 setup：flags 持久化、skill 掃描、A2–A7 工具治理 hook、E1 read 注入（受 inject 開關）、B todo 續作（experimental.idle + synthetic，受 todoNudge 開關）、
-//                C 桌面通知（session.idle 延遲通知 + 背景任務完成 → 父 session synthetic）、F 相依套件更新檢查、狀態列（系統提示 context hook + rpc status）、
+// L32    plugin id 常數
+// L34-L104 setup：flags 持久化、skill 掃描、A2–A7 工具治理 hook、E1 read 注入（受 inject 開關）、B todo 續作（experimental.idle + synthetic，受 todoNudge 開關、claim 防多實例重複）、
+//                C 桌面通知（session.idle 延遲通知 + 子 session 背景任務 → 父 session synthetic；claim 防多實例重複）、F 相依套件更新檢查、狀態列（系統提示 context hook + rpc status）、
 //                D context hook 刪除內建 skill 工具 + G milestone_artifact_search 改名 artifact_search、覆蓋 read/edit/webfetch、註冊 skill 三工具與 /tk /ralph-loop /cancel-ralph、
 //                R9 session.deleted 統一清理（continuation / write-guard / inject 快取）、cleanup
 import { Plugin } from "@opencode/plugin";
@@ -17,6 +17,7 @@ import { makeWebfetchTool } from "./hooks/webfetch";
 import { attachInjectors } from "./inject";
 import { makeRalphCommands } from "./ralph-command";
 import { attachNotifications } from "./notify";
+import { claimOnce } from "./claim";
 import { makeSkillTools, removeBuiltinSkill, scanSkills } from "./skill-tools";
 import { renameTool } from "./rename-tools";
 import { attachSessionCleanup } from "./session-cleanup";

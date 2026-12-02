@@ -1,52 +1,44 @@
-// 功能索引
-// L12-L15  imports
-// L16-L17  型別：Palette / Theme
-// L19-L20  paletteOf：host theme 提供 surface("dialog") 時取其調色盤，否則直接用 theme
-// L22-L38  footerRow：MCP 列風格的 footer（• 顏色依開關狀態：on 綠 / off 灰）
-// L41-L54  DialogUi 型別 / openFeatureDialog：dialog.select 選一個功能即切換並重開，Esc 關閉
-// L56-L93  tui 入口：Plugin.define → prompt.footer.status slot（每秒輪詢 flags.json 刷新）+ /omo 指令（keymap.layer 無 cleanup，隨 TUI 生命週期）
-
+// src/tui.ts — TUI 入口（@opencode/plugin/tui）：側欄功能開關列（比照 host 的 MCP 區塊）+ /omo 對話框
+// L3-L8 imports / L10-L11 型別 / L12-L13 paletteOf / L15-L35 featureSection / L37 DialogUi + L39-L46 openFeatureDialog / L48-L91 入口
 import { Plugin } from "@opencode/plugin/tui";
 import { jsx } from "@opentui/solid/jsx-runtime";
 import { createSignal } from "solid-js";
 import { join } from "node:path";
-import { type FeatureKey } from "./flags";
+import type { FeatureKey } from "./flags";
 import { type Flags, readFlags, statusItems, toggleFlag, type StatusItem } from "./statusline";
 
-type Palette = { text: { base: string; muted: string; feedback: { success: { base: string } } } };
-type Theme = Partial<Palette> & { surface?: (name: string) => Partial<Palette> | undefined };
+type Palette = { text?: { base?: string; muted?: string; feedback?: { success?: { base?: string } } } };
+type Theme = Palette & { surface?: (name: string) => Palette | undefined };
+const paletteOf = (theme: Theme | undefined): Palette =>
+  (theme?.text?.base ? theme : typeof theme?.surface === "function" ? theme.surface("dialog") : theme) ?? {};
 
-const paletteOf = (theme: Theme | undefined): Partial<Palette> =>
-  (typeof theme?.surface === "function" ? theme.surface("dialog") : theme) ?? {};
-
-function footerRow(items: StatusItem[], pal: Partial<Palette>, open: () => void) {
-  const base = pal.text?.base;
-  const muted = pal.text?.muted;
-  const on = pal.text?.feedback?.success?.base;
-  return jsx("box", {
-    flexDirection: "row",
-    gap: 1,
-    flexShrink: 0,
-    children: [
-      jsx("text", { style: { fg: base }, onMouseUp: open, children: "omo-v2" }),
-      ...items.flatMap((item) => [
-        jsx("text", { flexShrink: 0, style: { fg: item.on ? on : muted }, children: "•" }),
-        jsx("text", { style: { fg: base }, children: item.key }),
-        jsx("text", { style: { fg: muted }, children: item.on ? "on" : "off" }),
-      ]),
-    ],
-  });
+export function featureSection(o: {
+  items: StatusItem[]; pal: Palette; open: boolean; count: number;
+  onToggleHeader: () => void; onToggleItem: (key: FeatureKey) => void;
+}) {
+  const base = o.pal.text?.base;
+  const muted = o.pal.text?.muted;
+  const on = o.pal.text?.feedback?.success?.base;
+  const header = jsx("box", { flexDirection: "row", gap: 1, onMouseDown: o.onToggleHeader, children: [
+    jsx("text", { style: { fg: base }, children: o.open ? "▼" : "▶" }),
+    jsx("text", { style: { fg: base }, children: [
+      jsx("b", { children: "omo-v2" }),
+      ...(o.open ? [] : [jsx("span", { style: { fg: muted }, children: ` (${o.count} on)` })]),
+    ] }),
+  ] });
+  const rows = o.items.map((item) => jsx("box", { flexDirection: "row", gap: 1, minWidth: 0, onMouseUp: () => o.onToggleItem(item.key), children: [
+    jsx("text", { flexShrink: 0, style: { fg: item.on ? on : muted }, children: "•" }),
+    jsx("text", { style: { fg: base }, wrapMode: "none", truncate: true, flexGrow: 1, flexShrink: 1, minWidth: 0, children: jsx("b", { children: item.key }) }),
+    jsx("text", { style: { fg: muted }, wrapMode: "none", flexShrink: 0, children: item.on ? "on" : "off" }),
+  ] }));
+  return jsx("box", { children: o.open ? [header, ...rows] : [header] });
 }
 
-type DialogUi = {
-  dialog: {
-    select(options: { title: string; placeholder?: string; options: Array<{ title: string; description: string; footer: string; value: FeatureKey }> }): Promise<string | undefined>;
-  };
-};
+type DialogUi = { dialog: { select(options: { title: string; placeholder?: string; options: Array<{ title: string; description: string; footer: string; value: FeatureKey }> }): Promise<string | undefined> } };
 
 export async function openFeatureDialog(ui: DialogUi, file: string) {
   for (;;) {
-    const options = statusItems(readFlags(file)).map((item) => ({ title: item.key, description: item.description, footer: item.on ? "on" : "off", value: item.key }));
+    const options = statusItems(readFlags(file)).map((i) => ({ title: i.key, description: i.description, footer: i.on ? "on" : "off", value: i.key }));
     const pick = await ui.dialog.select({ title: "omo-v2 features — enter toggles, esc closes", placeholder: "Search features", options });
     if (!pick) return;
     toggleFlag(file, pick as FeatureKey);
@@ -61,29 +53,35 @@ export default Plugin.define({
     const file = join(dir, ".omo-v2", "flags.json");
     const pal = paletteOf(ctx.theme as Theme | undefined);
     const [flags, setFlags] = createSignal<Flags | undefined>(readFlags(file));
+    const [open, setOpen] = createSignal(true);
     const refresh = () => {
       const next = readFlags(file);
       if (JSON.stringify(next) !== JSON.stringify(flags())) setFlags(next);
     };
     const timer = setInterval(refresh, ctx.options?.pollMs ?? 1000);
     timer.unref?.();
+    const items = () => statusItems(flags());
     const disposeSlot = ctx.ui.slot({
-      append: "prompt.footer.status",
-      render: () => footerRow(statusItems(flags()), pal, () => void openFeatureDialog(ctx.ui, file)),
+      append: "sidebar.content",
+      render: () => featureSection({
+        items: items(),
+        pal,
+        open: open(),
+        count: items().filter((i) => i.on).length,
+        onToggleHeader: () => setOpen(!open()),
+        onToggleItem: (key) => {
+          toggleFlag(file, key);
+          refresh();
+        },
+      }),
     });
     ctx.keymap.layer(() => ({
       mode: "global",
-      commands: [
-        {
-          id: "omo.features",
-          title: "omo-v2: feature switches",
-          description: "Toggle omo-v2 features (same as /tk)",
-          group: "omo-v2",
-          palette: true,
-          slash: { name: "omo" },
-          run: () => openFeatureDialog(ctx.ui, file),
-        },
-      ],
+      commands: [{
+        id: "omo.features", title: "omo-v2: feature switches", description: "Toggle omo-v2 features (same as /tk)",
+        group: "omo-v2", palette: true, slash: { name: "omo" },
+        run: () => openFeatureDialog(ctx.ui as never, file),
+      }],
     }));
     return () => {
       clearInterval(timer);

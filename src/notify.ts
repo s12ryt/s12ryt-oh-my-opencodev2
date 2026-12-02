@@ -1,15 +1,16 @@
 // C 組通知（omo session-notification / background-notification 精簡版）
-// L14-L29 常數
-// L31-L34 型別
-// L36 detectPlatform / L39 escapePsSingleQuoted
-// L43-L57 buildWindowsToastScript
-// L60 lastNonEmptyLine / L63 collapseWhitespace / L66 buildReadyNotification
-// L76 defaultRun / L77 sendDesktopNotification
-// L92 createIdleNotificationScheduler
-// L154 getSessionID / L158 createNotificationHandler
-// L195 formatBackgroundNotification / L198 createPendingNotifications / L212 attachNotifications
+// L15-L29 常數（DEDUPE_MS L22、ACTIVITY_EVENTS L24）
+// L32-L35 型別
+// L37 detectPlatform / L40 escapePsSingleQuoted
+// L44-L59 buildWindowsToastScript
+// L61 lastNonEmptyLine / L64 collapseWhitespace / L67 buildReadyNotification
+// L77 defaultRun / L78 sendDesktopNotification
+// L93 createIdleNotificationScheduler
+// L155 eventData / L159 getSessionID / L163 createNotificationHandler
+// L202 formatBackgroundNotification / L205 createPendingNotifications / L219 attachNotifications
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { claimOnce } from "./claim";
 
 export const TITLE = "OpenCode";
 export const READY_MESSAGE = "Agent is ready for input";
@@ -18,9 +19,9 @@ export const PERMISSION_MESSAGE = "Agent needs permission to continue";
 export const IDLE_CONFIRMATION_DELAY_MS = 1500;
 export const ACTIVITY_GRACE_MS = 100;
 const QUESTION_TOOLS = new Set(["question", "ask_user_question", "askuserquestion"]);
-const PERMISSION_EVENTS = new Set(["permission.ask", "permission.asked", "permission.updated", "permission.requested"]);
+export const DEDUPE_MS = 5000;
 const PERMISSION_HINT = /\b(permission|approve|approval|allow|deny|consent)\b/i;
-const ACTIVITY_EVENTS = new Set(["session.created", "message.updated", "message.part.updated", "message.part.delta", "tool.execute.before", "tool.execute.after"]);
+const ACTIVITY_EVENTS = new Set(["session.created", "session.inbox.enqueued", "session.execution.started", "session.step.started", "session.reasoning.started", "session.text.started", "session.tool.input.started", "tool.execute.before", "tool.execute.after"]);
 const BACKGROUND_STATUS: Record<string, string> = {
   "session.shell.ended": "succeeded",
   "session.execution.succeeded": "succeeded",
@@ -31,7 +32,7 @@ const BACKGROUND_STATUS: Record<string, string> = {
 export type Notification = { sessionID: string; title: string; message: string };
 export type Send = (n: Notification) => Promise<void> | void;
 export type Run = (cmd: string, args: string[]) => Promise<unknown>;
-type Event = { type: string; properties?: any };
+type Event = { type: string; data?: any; properties?: any };
 
 export function detectPlatform(p = process.platform) {
   return p === "darwin" || p === "linux" || p === "win32" ? p : "unsupported";
@@ -151,6 +152,10 @@ export function createIdleNotificationScheduler(o: {
   };
 }
 
+export function eventData(e: { data?: unknown; properties?: unknown }): Record<string, any> {
+  return (e.data ?? e.properties ?? {}) as Record<string, any>;
+}
+
 export function getSessionID(p: any): string | undefined {
   return p?.sessionID ?? p?.sessionId ?? p?.info?.sessionID ?? p?.info?.sessionId ?? p?.part?.sessionID ?? p?.part?.sessionId;
 }
@@ -163,7 +168,7 @@ export function createNotificationHandler(o: {
 }) {
   const notifyNow = (sessionID: string, message: string) => o.send({ sessionID, title: TITLE, message });
   return async (e: Event) => {
-    const p = e.properties ?? {};
+    const p = eventData(e);
     const id = getSessionID(p);
     if (e.type === "session.deleted") {
       if (id) o.scheduler.deleteSession(id);
@@ -176,13 +181,15 @@ export function createNotificationHandler(o: {
       await o.scheduler.scheduleIdleNotification(id, ready);
       return;
     }
-    if (PERMISSION_EVENTS.has(e.type)) {
-      await notifyNow(id, PERMISSION_MESSAGE);
+    if (e.type === "session.permissions") {
+      const asks = (p.permissions ?? []).some((x: { effect?: string }) => x?.effect === "ask");
+      if (asks) await notifyNow(id, PERMISSION_MESSAGE);
       return;
     }
-    if (e.type === "tool.execute.before") {
-      if (QUESTION_TOOLS.has(p.tool ?? p.name)) {
-        const q: string = p.args?.questions?.[0]?.question ?? "";
+    if (e.type === "session.tool.called") {
+      const tool = p.tool ?? p.name;
+      if (QUESTION_TOOLS.has(tool)) {
+        const q: string = p.input?.questions?.[0]?.question ?? p.args?.questions?.[0]?.question ?? "";
         await notifyNow(id, PERMISSION_HINT.test(q) ? PERMISSION_MESSAGE : QUESTION_MESSAGE);
       }
       o.scheduler.markSessionActivity(id);
@@ -212,30 +219,35 @@ export function createPendingNotifications() {
 export function attachNotifications(
   eventDomain: { subscribe(opts?: unknown): AsyncIterable<Event> },
   session: { synthetic(input: { sessionID: string; text: string; resume?: boolean }): Promise<unknown> },
-  o: { run?: Run; platform?: string; delay?: number; grace?: number; signal?: AbortSignal;
+  o: { run?: Run; platform?: string; delay?: number; grace?: number; signal?: AbortSignal; claimDir?: string;
        hasPendingWork?: (sessionID: string) => Promise<boolean>; shouldNotify?: (sessionID: string) => boolean } = {},
 ) {
   const controller = new AbortController();
   const platform = o.platform ?? detectPlatform();
   const send: Send = async (n) => {
+    if (o.claimDir && !claimOnce(o.claimDir, `notify:${n.sessionID}:${n.message}`, DEDUPE_MS)) return;
     await sendDesktopNotification({ platform, ...n, run: o.run });
   };
   const scheduler = createIdleNotificationScheduler({ send, delay: o.delay, grace: o.grace, hasPendingWork: o.hasPendingWork });
   const handler = createNotificationHandler({ scheduler, send, shouldNotify: o.shouldNotify });
   const pending = createPendingNotifications();
+  const parentOf = new Map<string, string>();
   void (async () => {
     for await (const e of eventDomain.subscribe({ signal: o.signal ?? controller.signal })) {
-      await handler(e);
+      const p = eventData(e);
+      if (e.type === "session.created" && p.sessionID && p.parentID) parentOf.set(p.sessionID, p.parentID);
+      const sessionID = getSessionID(p) ?? "";
+      if (!parentOf.has(sessionID)) await handler(e);
       const status = BACKGROUND_STATUS[e.type];
       if (!status) continue;
-      const p = e.properties ?? {};
-      const sessionID = getSessionID(p) ?? "";
-      const kind: string = p.kind ?? (e.type.startsWith("session.shell") ? "shell" : "execution");
-      const text = formatBackgroundNotification({ kind, status, sessionID });
+      if (e.type.startsWith("session.execution") && !parentOf.has(sessionID)) continue;
+      const kind = e.type.startsWith("session.shell") ? "shell" : "execution";
+      const text = formatBackgroundNotification({ kind, status: p.shell?.status ?? status, sessionID });
       await send({ sessionID, title: TITLE, message: text });
-      if (p.parentID) {
-        pending.queue(p.parentID, text);
-        await session.synthetic({ sessionID: p.parentID, text, resume: false });
+      const parentID = p.parentID ?? parentOf.get(sessionID);
+      if (parentID) {
+        pending.queue(parentID, text);
+        await session.synthetic({ sessionID: parentID, text, resume: false });
       }
     }
   })();

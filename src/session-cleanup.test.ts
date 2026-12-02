@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { attachSessionCleanup } from "./session-cleanup";
 
-type Event = { type: string; properties?: Record<string, unknown> };
+type Event = { type: string; data?: Record<string, unknown> };
 
 function fakeEvent() {
   const queue: Event[] = [];
@@ -32,15 +32,15 @@ describe("attachSessionCleanup", () => {
     const a: string[] = [];
     const b: string[] = [];
     const dispose = attachSessionCleanup({ subscribe }, [{ clear: (id) => a.push(id) }, { clear: (id) => b.push(id) }]);
-    push({ type: "session.deleted", properties: {} });
-    push({ type: "session.deleted", properties: { sessionID: "s1" } });
-    push({ type: "session.deleted", properties: { info: { id: "s2" } } });
-    push({ type: "session.idle", properties: { sessionID: "s3" } });
+    push({ type: "session.deleted", data: {} });
+    push({ type: "session.deleted", data: { sessionID: "s1" } });
+    push({ type: "session.deleted", data: { info: { id: "s2" } } });
+    push({ type: "session.idle", data: { sessionID: "s3" } });
     await sleep(10);
     expect(a).toEqual(["s1", "s2"]);
     expect(b).toEqual(["s1", "s2"]);
     dispose();
-    push({ type: "session.deleted", properties: { sessionID: "s4" } });
+    push({ type: "session.deleted", data: { sessionID: "s4" } });
     await sleep(10);
     expect(a).toEqual(["s1", "s2"]);
   });

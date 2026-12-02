@@ -122,7 +122,7 @@ describe("plugin entry", () => {
     await idle([]);
     expect(synth.length).toBe(1);
 
-    pushEvent({ type: "session.deleted", properties: { sessionID: "s1" } });
+    pushEvent({ type: "session.deleted", data: { sessionID: "s1" } });
     await new Promise((r) => setTimeout(r, 15));
     await runToolHook("execute.after", {
       tool: "todowrite",

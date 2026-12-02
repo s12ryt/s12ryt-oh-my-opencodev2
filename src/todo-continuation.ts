@@ -1,9 +1,9 @@
 // todo-continuation：omo todo-continuation-enforcer 精簡版（session idle 且有未完成 todo → 自動續作）
-// L13-L22 常數：前綴 / 續作提示 / 冷卻、停滯、失敗上限
-// L24-L48 純函式：getIncompleteCount / getTodoSnapshot / buildContinuationPrompt
-// L50-L68 decide：是否續作（停止 / 全完成 / 無 todo / 背景 / 失敗上限 / 冷卻 / 停滯）
-// L71-L113 createContinuationState：每 session 狀態與 start / stop / setTodos / recordInjected / recordFailure / clear（R9）
-// L116-L142 attachTodoContinuation：experimental.idle → nudge；todowrite execute.after → 記錄 todos
+// L10-L22 常數：前綴 / 續作提示 / 冷卻、停滯、失敗上限
+// L24-L36 純函式：getIncompleteCount L24 / getTodoSnapshot L28 / buildContinuationPrompt L32
+// L39-L48 型別 SessionState / Decision；L50 decide：是否續作（停止 / 全完成 / 無 todo / 背景 / 失敗上限 / 冷卻 / 停滯）
+// L71  createContinuationState（型別 L110）：每 session 狀態與 start / stop / setTodos / recordInjected / recordFailure / clear（R9）
+// L116-L142 attachTodoContinuation：experimental.idle → nudge（options.claim 防多實例重複）；todowrite execute.after → 記錄 todos
 
 export type Todo = { content: string; status: string; id?: string; priority?: string };
 
@@ -118,7 +118,7 @@ export async function attachTodoContinuation(
   tool: HookTarget,
   state: ContinuationState,
   nudge: (sessionID: string, text: string) => Promise<unknown>,
-  options: { now?: () => number } = {},
+  options: { now?: () => number; claim?: (sessionID: string, ttlMs: number) => boolean } = {},
 ) {
   const now = options.now ?? (() => Date.now());
   const idle = await session.hook("experimental.idle", async (e: IdleEvent) => {

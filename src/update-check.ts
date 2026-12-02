@@ -1,15 +1,15 @@
 // F 自動更新檢查（omo autoUpdateChecker 精簡版）：只檢查 npm 相依套件、只通知不安裝
 // 功能位置：
 // L14-L17 型別
-// L19-L20 DEFER_MS
-// L22     distTagsUrl
+// L19-L20 DEFER_MS / FETCH_TIMEOUT_MS
+// L22    distTagsUrl
 // L26-L32 parsePackageSpec
-// L34-L48 isNewerVersion（含 parseVersion L34）
-// L50-L67 fetchLatestVersion
-// L69-L78 collectPluginPackages
-// L80-L87 checkUpdates
-// L89-L92 formatUpdateNotice
-// L95    UpdateEvent 型別 / L97-L135 attachUpdateCheck
+// L34 parseVersion / L39-L49 isNewerVersion
+// L51-L68 fetchLatestVersion
+// L70-L79 collectPluginPackages
+// L81-L90 checkUpdates
+// L92-L95 formatUpdateNotice
+// L97    UpdateEvent 型別（payload 在 data）/ L99-L137 attachUpdateCheck
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 export type PluginInfoLike = { source: { type: string; target?: string; version?: string } };
@@ -94,7 +94,7 @@ export function formatUpdateNotice(results: UpdateResult[]): string {
   return ["[update available]", ...lines, "(run `opencode plugin add <name>@latest` or update the version in opencode.json)"].join("\n");
 }
 
-export type UpdateEvent = { type: string; properties?: Record<string, any> };
+export type UpdateEvent = { type: string; data?: Record<string, any>; properties?: Record<string, any> };
 
 export function attachUpdateCheck(args: {
   event: { subscribe(opts?: { signal?: AbortSignal }): AsyncIterable<UpdateEvent> };
@@ -111,7 +111,7 @@ export function attachUpdateCheck(args: {
       for await (const e of event.subscribe({ signal: controller.signal })) {
         if (controller.signal.aborted) return;
         if (scheduled || e.type !== "session.created") continue;
-        const p = e.properties ?? {};
+        const p = e.data ?? e.properties ?? {};
         if (p.parentID ?? p.info?.parentID) continue;
         const sessionID = p.sessionID ?? p.info?.id;
         scheduled = true;
