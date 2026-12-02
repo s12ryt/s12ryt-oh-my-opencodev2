@@ -1,6 +1,6 @@
 {
   "name": "@s12ryt/oh-my-opencodev2",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "OpenCode 2 plugin: omo-style read/edit, tool guards, todo continuation, notifications, skill tools, feature flags, status line",
   "license": "MIT",
   "repository": {

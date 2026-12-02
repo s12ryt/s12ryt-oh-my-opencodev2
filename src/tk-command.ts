@@ -1,8 +1,9 @@
 // tk-command.ts — 功能：
-//   promptText：從 PromptInput.Prompt 抽出純文字                L8-L14
-//   makeTkCommand：/tk 指令（status / set / error → reply）      L17-L32
+//   promptText：從 PromptInput.Prompt 抽出純文字                                  L10-L15
+//   makeTkCommand：/tk 指令（status / <feature> on|off / error → reply）           L17-L30
+//   makeTkToggleCommands：每個功能一個 /tk:<feature> 切換指令（輸入一次切換一次）    L32-L42
 import type { CommandDefinition, CommandInvocation } from "./types";
-import { formatStatus, parseTk, type FlagStore } from "./flags";
+import { FEATURES, formatStatus, parseTk, type FlagStore } from "./flags";
 
 type Reply = (sessionID: string, text: string, delivery: CommandInvocation["delivery"]) => Promise<void>;
 
@@ -26,4 +27,16 @@ export function makeTkCommand(store: FlagStore, reply: Reply): CommandDefinition
       await reply(inv.sessionID, out, inv.delivery);
     },
   };
+}
+
+export function makeTkToggleCommands(store: FlagStore, reply: Reply): CommandDefinition[] {
+  return Object.values(FEATURES).map((f) => ({
+    name: `tk:${f.key}`,
+    description: `切換 ${f.key}（${f.description}）；輸入一次切換一次`,
+    async execute(inv: CommandInvocation) {
+      const next = !store.get(f.key);
+      store.set(f.key, next);
+      await reply(inv.sessionID, `${f.key}: ${next ? "on" : "off"}`, inv.delivery);
+    },
+  }));
 }
