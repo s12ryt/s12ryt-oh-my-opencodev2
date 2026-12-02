@@ -34,6 +34,7 @@ describe("npm-publish.yml (publish steps)", () => {
   });
   it("publishes the scoped package publicly to registry.npmjs.org and verifies it", () => {
     expect(wf).toContain("https://registry.npmjs.org");
+    expect(wf).toMatch(/registry-url:\s*https:\/\/registry\.npmjs\.org/);
     expect(wf).toMatch(/npm publish[^\n]*--access public/);
     expect(wf).not.toContain("npm.pkg.github.com");
     expect(wf).toContain("npm view");
