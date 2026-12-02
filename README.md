@@ -25,7 +25,15 @@ OpenCode 2（`@opencode/plugin` 2.x）本機插件，把 oh-my-openagent（omo�
 
 ## 安裝
 
-### 方式一：GitHub Packages（npm registry，需驗證）
+### 方式一：npm（公開，建議）
+
+套件發布在公開 npm，名稱 `@s12ryt/oh-my-opencodev2`（首次發布由 Release 觸發，見下方「發布到 npm」）：
+
+```bash
+opencode plugin add @s12ryt/oh-my-opencodev2
+```
+
+### 方式二：GitHub Packages（npm registry，需驗證）
 
 套件發布在 GitHub Packages（`npm.pkg.github.com`），名稱 `@s12ryt/oh-my-opencodev2`。GitHub Packages 即使是公開套件也要求以個人存取權杖（PAT，需 `read:packages` 權限）驗證，請先在 `~/.npmrc` 加入：
 
@@ -42,7 +50,7 @@ opencode plugin add @s12ryt/oh-my-opencodev2
 
 或直接在 `opencode.json` 的 `plugins` 加入 `{ "package": "@s12ryt/oh-my-opencodev2" }`。
 
-### 方式二：本機目錄
+### 方式三：本機目錄
 
 ```bash
 git clone https://github.com/s12ryt/s12ryt-oh-my-opencodev2.git
@@ -102,6 +110,22 @@ bunx tsc --noEmit # 型別檢查
 4. 套件頁面：https://github.com/users/s12ryt/packages
 
 註：GitHub Packages 的 npm registry 不支援 npm provenance attestation，因此發布不附加 `--provenance`。
+
+## 發布到 npm
+
+公開 npm（registry.npmjs.org）的發布由 `.github/workflows/npm-publish.yml` 負責，同樣在 Release `published` 時觸發，也可從 Actions 手動執行（`workflow_dispatch`）。
+
+發布前只需設定一個倉庫秘密：
+
+| Secret 名稱 | 用途 | 建立方式 |
+|---|---|---|
+| `NPM_TOKEN` | npm 登入用 token | npmjs.com → 頭像 → **Access Tokens** → Generate new token（Granular Access Token 勾選 `@s12ryt/oh-my-opencodev2` 的 Read and write，或 Classic Automation token） |
+
+填寫位置：GitHub repo → **Settings → Secrets and variables → Actions → New repository secret**，Name 填 `NPM_TOKEN`，Value 貼上 token。
+
+流程：更新 `version` → push → 建立 Release `v<version>` → `npm-publish.yml` 依序執行 tag 版本檢查、`bun test`、`tsc --noEmit`、`npm publish --access public`，最後以 `npm view` 驗證版本已上架。
+
+其他可選秘密（給 `ci.yml` 的真實 session smoke，未填則略過）：`SMOKE_MODEL`、`SMOKE_PROVIDER`、`SMOKE_API_KEY`。
 
 ## 來源
 
