@@ -1,4 +1,4 @@
-// src/tui.ts — TUI 入口（@opencode/plugin/tui）：側欄功能開關列（比照 host 的 MCP 區塊）+ /omo 對話框 + /tk:<feature> 切換（TUI 端直接寫 flags.json、toast 回覆，不送訊息給 agent）
+// src/tui.ts — TUI 入口（@opencode/plugin/tui）：側欄內容最上方的功能開關列（prepend；比照 host 的 MCP 區塊）+ /omo 對話框 + /tk:<feature> 切換（TUI 端直接寫 flags.json、toast 回覆，不送訊息給 agent）
 // L3-L8 imports / L10-L11 型別 / L12-L13 paletteOf / L15-L35 featureSection / L37 DialogUi + L39-L46 openFeatureDialog / L48-L99 入口
 import { Plugin } from "@opencode/plugin/tui";
 import { jsx } from "@opentui/solid/jsx-runtime";
@@ -62,7 +62,7 @@ export default Plugin.define({
     timer.unref?.();
     const items = () => statusItems(flags());
     const disposeSlot = ctx.ui.slot({
-      append: "sidebar.content",
+      prepend: "sidebar.content",
       render: () => featureSection({
         items: items(),
         pal,

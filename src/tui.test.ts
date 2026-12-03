@@ -1,4 +1,4 @@
-// src/tui.test.ts — TUI 入口測試（sidebar 功能開關列 + /omo 對話框 + /tk:<feature> TUI 端切換）
+// src/tui.test.ts — TUI 入口測試（sidebar 最上方的功能開關列 + /omo 對話框 + /tk:<feature> TUI 端切換）
 // L8-L10 mock / L12-L17 helpers（El、strings、find）/ L19-L39 fakeTuiCtx（含 toast）/ L40-L42 helpers / L44-L48 案例 1 / L50-L69 案例 2 / L71-L81 案例 3 / L83-L91 案例 4 / L93-L106 案例 5 / L108-L123 案例 6 / L125-L133 案例 7
 import { describe, expect, mock, test } from "bun:test";
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -47,12 +47,13 @@ describe("tui plugin", () => {
     expect(tui.default.id).toBe("s12ryt-oh-my-opencodev2");
     expect(typeof tui.default.setup).toBe("function");
   });
-  test("renders a sidebar section styled like the MCP list and claims no footer", async () => {
+  test("renders a sidebar section first in the sidebar content, styled like the MCP list, and claims no footer", async () => {
     const { ctx, claims, state } = fakeTuiCtx();
     const tui = await load();
     const cleanup = tui.default.setup(ctx as never) as unknown as () => void;
     expect(claims).toHaveLength(1);
-    expect(claims[0].append).toBe("sidebar.content");
+    expect(claims[0].prepend).toBe("sidebar.content");
+    expect(claims[0].append).toBeUndefined();
     const row = claims[0].render({ sessionID: "s1" });
     const text = strings(row);
     expect(text).toContain("omo-v2");
