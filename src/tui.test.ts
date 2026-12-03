@@ -1,7 +1,7 @@
-// src/tui.test.ts — TUI 入口測試（sidebar 最上方的功能開關列 + /omo 對話框 + /tk:<feature> TUI 端切換）
-// L8-L10 mock / L12-L17 helpers（El、strings、find）/ L19-L39 fakeTuiCtx（含 toast）/ L40-L42 helpers / L44-L48 案例 1 / L50-L69 案例 2 / L71-L81 案例 3 / L83-L91 案例 4 / L93-L106 案例 5 / L108-L123 案例 6 / L125-L133 案例 7
+// src/tui.test.ts — TUI 入口測試（側欄開關列 + Todo 清單（排在內建 MCP 之後）+ /omo 對話框 + /tk:<feature> TUI 端切換）
+// L8 mock / L12-L17 helpers（El、strings、find）/ L20-L38 fakeTuiCtx（含 toast）/ L40-L42 helpers / L45-L48 案例 1 / L50-L71 案例 2 / L73-L107 案例 3 / L109-L119 案例 4 / L121-L129 案例 5 / L131-L144 案例 6 / L146-L161 案例 7 / L163-L170 案例 8
 import { describe, expect, mock, test } from "bun:test";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -16,7 +16,7 @@ const find = (el: any, pred: (e: El) => boolean): El[] =>
   Array.isArray(el) ? el.flatMap((x) => find(x, pred))
   : el && typeof el === "object" && "tag" in el ? [...(pred(el) ? [el] : []), ...find(el.props?.children, pred)] : [];
 
-const palette = { text: { base: "base", muted: "muted", feedback: { success: { base: "green" } } } };
+const palette = { text: { base: "base", muted: "muted", faint: "faint", feedback: { success: { base: "green" }, warning: { base: "yellow" } } } };
 function fakeTuiCtx(picks: Array<string | undefined> = []) {
   const directory = mkdtempSync(join(tmpdir(), "omo-tui-"));
   const claims: any[] = [];
@@ -47,19 +47,20 @@ describe("tui plugin", () => {
     expect(tui.default.id).toBe("s12ryt-oh-my-opencodev2");
     expect(typeof tui.default.setup).toBe("function");
   });
-  test("renders a sidebar section first in the sidebar content, styled like the MCP list, and claims no footer", async () => {
+  test("renders a sidebar section after the built-in ones, styled like the MCP list, and claims no footer", async () => {
     const { ctx, claims, state } = fakeTuiCtx();
     const tui = await load();
     const cleanup = tui.default.setup(ctx as never) as unknown as () => void;
     expect(claims).toHaveLength(1);
-    expect(claims[0].prepend).toBe("sidebar.content");
-    expect(claims[0].append).toBeUndefined();
+    expect(claims[0].append).toBe("sidebar.content");
+    expect(claims[0].prepend).toBeUndefined();
     const row = claims[0].render({ sessionID: "s1" });
     const text = strings(row);
     expect(text).toContain("omo-v2");
     expect(text).toContain("▼");
     expect(text.filter((s) => s === "•")).toHaveLength(2);
     expect(text.filter((s) => s === "on")).toHaveLength(2);
+    expect(text.some((s) => s.includes("Todo"))).toBe(false);
     expect(text).toContain("inject");
     expect(text).toContain("todoNudge");
     const rows = find(row, isRow);
@@ -68,6 +69,42 @@ describe("tui plugin", () => {
     expect(typeof cleanup).toBe("function");
     cleanup();
     expect(state.disposed).toBe(true);
+  });
+  test("shows the session's todo list under the switches, host-style", async () => {
+    const { ctx, claims, directory } = fakeTuiCtx();
+    const tui = await load();
+    const cleanup = tui.default.setup(ctx as never) as unknown as () => void;
+    const file = join(directory, ".omo-v2", "todos", "s1.json");
+    const save = (todos: unknown[]) => writeFileSync(file, JSON.stringify(todos));
+    mkdirSync(join(directory, ".omo-v2", "todos"), { recursive: true });
+    save([
+      { content: "write tests", status: "completed" }, { content: "make it pass", status: "in_progress" },
+      { content: "ship it", status: "pending" }, { content: "old idea", status: "cancelled" },
+    ]);
+    claims[0].render({ sessionID: "s1" });
+    await sleep(30);
+    let tree = claims[0].render({ sessionID: "s1" });
+    const all = strings(tree);
+    const text = all.join(" ");
+    for (const row of ["[✓] write tests", "[•] make it pass", "[ ] ship it", "[-] old idea"]) expect(text).toContain(row);
+    expect(all.indexOf("omo-v2")).toBeLessThan(all.indexOf("Todo"));
+    const fgOf = (content: string) => find(tree, (e: El) => e.tag === "text" && e.props.children === content)[0].props.style.fg;
+    expect([fgOf("make it pass"), fgOf("old idea"), fgOf("ship it")]).toEqual(["yellow", "faint", "muted"]);
+    const todoHeader = () => find(tree, (e: El) => e.tag === "box" && e.props.onMouseDown && strings(e).includes("Todo"))[0];
+    todoHeader().props.onMouseDown();
+    tree = claims[0].render({ sessionID: "s1" });
+    expect(strings(todoHeader())).toEqual(["▶", "Todo", " (2 remaining)"]);
+    expect(strings(tree).join(" ")).not.toContain("ship it");
+    todoHeader().props.onMouseDown();
+    tree = claims[0].render({ sessionID: "s1" });
+    expect(strings(tree).join(" ")).toContain("ship it");
+    save([{ content: "ship it", status: "completed" }, { content: "rest", status: "pending" }]);
+    await sleep(30);
+    tree = claims[0].render({ sessionID: "s1" });
+    expect(strings(todoHeader())).toEqual(["Todo"]);
+    expect(strings(tree).join(" ")).toContain("[✓] ship it");
+    expect(strings(claims[0].render({ sessionID: "s2" })).join(" ")).not.toContain("Todo");
+    cleanup();
   });
   test("clicking a row toggles that feature and the bullet turns grey", async () => {
     const { ctx, claims, directory } = fakeTuiCtx();

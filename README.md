@@ -55,11 +55,13 @@ cd s12ryt-oh-my-opencodev2 && bun install
 
 安裝後以 `opencode plugin list` 確認出現 `s12ryt-oh-my-opencodev2`。更新：`opencode plugin update`（server 部分即時生效）；TUI 部分在 TUI 啟動時載入，更新後需重開 TUI。
 
+**選擇性設定**：想讓側欄順序為「Context → Limit → MCP → omo-v2 → Todo」，在 `opencode.json` 的 `plugin` 陣列加入 `"-opencode.sidebar.todo"`（關閉 host 內建 Todo 區塊；清單改由本插件顯示）。開頭的 `-` 是 OpenCode 的「停用內建插件」語法，需重開 TUI 生效。
+
 ## 功能一覽
 
 | 組 | 功能 | 怎麼用 | 實現位置 |
 |---|---|---|---|
-| E | 功能開關 | `/tk:<feature>` 切換（輸入一次切換一次；TUI 端直接處理、**不送訊息給 agent**；輸入 `/tk` 只列出 `/tk:inject`、`/tk:todoNudge` 兩個候選）；TUI 側欄「omo-v2」區塊點列切換；`/omo` 對話框 | `flags.ts`、`statusline.ts`、`tui.ts` |
+| E | 功能開關 | `/tk:<feature>` 切換（輸入一次切換一次；TUI 端直接處理、**不送訊息給 agent**；輸入 `/tk` 只列出 `/tk:inject`、`/tk:todoNudge` 兩個候選）；TUI 側欄「omo-v2」區塊（排在內建 MCP 之後）點列切換；`/omo` 對話框 | `flags.ts`、`statusline.ts`、`tui.ts` |
 | E1 | 讀檔注入 README / AGENTS / 規則 | 自動（`read` 後附加），受 `inject` 開關 | `inject.ts` |
 | A1 | 覆蓋 `read` / `edit` | 自動（取代內建工具） | `tools/read.ts`、`tools/edit.ts`、`hooks/image.ts` |
 | A2 | 工具輸出截斷 | 自動 | `hooks/truncate.ts` |
@@ -67,7 +69,7 @@ cd s12ryt-oh-my-opencodev2 && bun install
 | A5 | 覆蓋 `webfetch`（擋跨網域重新導向） | 自動 | `hooks/webfetch.ts` |
 | A6 | `write` 未讀既有檔保護 | 自動 | `hooks/write-guard.ts` |
 | A7 | 寫入復原（JSON 修復、註解警告、寬鬆 edit） | 自動 | `hooks/recovery.ts` |
-| B | todo 自動續作 | 自帶 `todowrite` 工具（host 2.4.3 預設不提供；host 有提供時不重複註冊）；`/ralph-loop`、`/cancel-ralph`；受 `todoNudge` 開關 | `todo-continuation.ts`、`ralph-command.ts`、`tools/todo.ts` |
+| B | todo 自動續作 | 自帶 `todowrite` 工具（host 2.4.3 預設不提供；host 有提供時不重複註冊）；側欄「Todo」清單；`/ralph-loop`、`/cancel-ralph`；受 `todoNudge` 開關 | `todo-continuation.ts`、`ralph-command.ts`、`tools/todo.ts`、`tui.ts` |
 | C | 桌面通知 | 自動 | `notify.ts` |
 | C + E | 狀態列 | 自動（系統提示）、RPC `s12ryt-omo-v2.status`、TUI 側欄 | `status.ts`、`tui.ts` |
 | D | skill 三工具 | 模型呼叫 `skill_find` / `skill_use` / `skill_resource` | `skill-tools.ts` |
@@ -84,16 +86,15 @@ cd s12ryt-oh-my-opencodev2 && bun install
 - **怎麼用**：
   - /tk:inject、/tk:todoNudge：切換該功能，輸入一次切換一次（on → off → on）。切換由 TUI 端直接寫入 `flags.json`，**不會送訊息給 agent、不多佔一輪對話**，結果只以 toast 顯示（如 `inject: off`），側欄該列即時變色。
   - 沒有裸 `/tk` 指令：輸入 `/tk` 時，TUI 指令候選只會列出 `/tk:inject`、`/tk:todoNudge` 兩個。
-  - TUI 側欄內容最上方「omo-v2」區塊（排在內建 Context、MCP、Todo 區塊之前）：每個功能一列「• 名稱 on/off」，綠點 = on、灰點 = off；**點該列直接切換**，點標題折疊 / 展開；狀態每秒輪詢一次，所以 `/tk:<feature>` 改了也會跟著變。
-    host 的側欄插槽（`sidebar.content`）只有「最前（prepend）/ 最後（append）/ 之前 / 之後」四種定位，同一位置的多個貢獻依插件啟用順序排列；內建的 Context、Limit、MCP、Todo 區塊都是「最後」群組且先於外掛，所以外掛只能排在整個內容區的最前或最後，無法單獨插在 MCP 與 Todo 之間。
+  - TUI 側欄「omo-v2」區塊（排在內建 Context、Limit、MCP 區塊之後）：每個功能一列「• 名稱 on/off」，綠點 = on、灰點 = off；**點該列直接切換**，點標題折疊 / 展開；狀態每秒輪詢一次，所以 `/tk:<feature>` 改了也會跟著變。
+    host 的側欄插槽（`sidebar.content`）只有「最前（prepend）/ 最後（append）/ 之前 / 之後」四種定位，同一位置的多個貢獻依插件啟用順序排列；內建的 Context、Limit、MCP、Todo 區塊都是「最後」群組且先於外掛，所以外掛只能排在整個內容區的最前或最後，無法單獨插在內建 MCP 與內建 Todo 之間。要讓順序成為「MCP → omo-v2 → Todo」，請在 `opencode.json` 的 `plugin` 陣列加入 `"-opencode.sidebar.todo"` 關閉 host 內建 Todo 區塊，清單改由本插件顯示（見 B），就會接在 omo-v2 區塊下方。
   - `/omo`（或命令面板搜「omo-v2: feature switches」）：選單列出每個功能與說明，Enter 切換並重新整理，Esc 關閉。
   - 尚未執行過任何切換時 `flags.json` 不存在，全部以預設 on 顯示。
 - **實現位置**：
   - `src/flags.ts`：`FEATURES`（開關清單與說明，新增開關只要加一列）、`createFlagStore(file)`（讀寫 `flags.json`，以檔案 mtime / size 快取避免重複讀檔）、`formatStatus`。
   - `src/tui.ts` 的 keymap 指令：每個功能一個 `slash: { name: "tk:<feature>" }` 指令（TUI 以指令名完全比對，`/` 後到第一個空白即指令名，所以冒號是名稱的一部分；因為沒有裸 `tk`，輸入 `/tk` 只會列出這兩個），`run` 直接呼叫 `toggleFlag` 再以 `ctx.ui.toast.show` 顯示新狀態。server 端**不**註冊 `/tk`：舊版（≤ 0.1.6）用 `ctx.session.prompt` 回覆新狀態，會讓 agent 多回一輪，v0.1.7 起移除。
   - `src/statusline.ts`：`readFlags(file)`（含 stat 快取）、`statusItems(flags)`、`statusLine(flags)`、`toggleFlag(file, key)`（TUI 端直接寫 `flags.json`；server 端的 store 靠 stat 快取看到變更）。
-  - `src/tui.ts`（TUI 入口，`@opencode/plugin/tui` 的 `Plugin.define`）：`ctx.ui.slot({ append: "sidebar.content" })` 掛上 `featureSection`（比照 host 內建 MCP 區塊的排版與取色 `theme.surface("dialog")`）；`ctx.keymap.layer` 註冊 `/omo`（`ctx.ui.dialog.select`）與每個功能的 `/tk:<feature>` 切換指令（`toggleFlag` + toast）；`setInterval` 輪詢 `readFlags` 更新 signal。
-  - `src/tui.ts`（TUI 入口，`@opencode/plugin/tui` 的 `Plugin.define`）：`ctx.ui.slot({ prepend: "sidebar.content" })` 把 `featureSection` 掛在側欄內容第一位（比照 host 內建 MCP 區塊的排版與取色 `theme.surface("dialog")`）；`ctx.keymap.layer` 註冊 `/omo`（`ctx.ui.dialog.select`）與每個功能的 `/tk:<feature>` 切換指令（`toggleFlag` + toast）；`setInterval` 輪詢 `readFlags` 更新 signal。
+  - `src/tui.ts`（TUI 入口，`@opencode/plugin/tui` 的 `Plugin.define`）：`ctx.ui.slot({ append: "sidebar.content" })` 掛上 `featureSection`（比照 host 內建 MCP 區塊的排版與取色 `theme.surface("dialog")`），同一個 claim 內在其下方接著渲染 `todoSection`（B 的 Todo 清單）；`ctx.keymap.layer` 註冊 `/omo`（`ctx.ui.dialog.select`）與每個功能的 `/tk:<feature>` 切換指令（`toggleFlag` + toast）；`setInterval` 輪詢 `readFlags` / `loadTodos` 更新 signal。
 ### E1. 讀檔注入（README / AGENTS.md / 規則檔）
 
 - **用途**：模型用 `read` 讀檔時，自動在輸出尾端附加該目錄往上找到的 `AGENTS.md`、`README.md`，以及符合條件的規則檔，讓模型不必另外讀專案說明。
@@ -147,7 +148,8 @@ cd s12ryt-oh-my-opencodev2 && bun install
 
 - **用途**：session 閒置（模型停下來）但 todo 清單還有未完成項目時，自動送一段系統指示要模型繼續做，直到全部完成。omo 原版的 ralph loop 已棄用，這裡移植的是它現行的 `todo-continuation-enforcer`。
 - **自帶 `todowrite`**：OpenCode 2.4.3 把內建 `todowrite` 工具放在實驗旗標 `todo` 之後、預設不註冊，模型沒有待辦清單可用。本插件在 host 沒有提供時自帶同名工具（參數相同：`{ todos: [{ content, status }] }`）；想改用 host 版可在 `opencode.json` 設 `"experimental": { "todo": true }`，插件檢查到 host 已提供就不重複註冊。
-- **怎麼用**：預設啟用（可用 `/tk:todoNudge` 關閉）。模型呼叫 `todowrite` 即建立 / 更新本 session 的清單（每次送出完整清單；`status` 為 `pending` / `in_progress` / `completed` / `cancelled`），側欄內建「Todo」區塊會顯示。`/cancel-ralph` 停止本 session 的自動續作；`/ralph-loop` 重新啟動。停止狀態以 session 為單位，session 結束即恢復。
+- **側欄 Todo 清單**：`src/tui.ts` 的 `todoSection` 讀取 `<專案>/.omo-v2/todos/<sessionID>.json`，每秒輪詢；外觀比照 host 內建 Todo 區塊：標題「Todo」、超過 2 條才可折疊（▼ / ▶）、折疊時顯示「 (N remaining)」、`[ ]` pending、`[•]` in_progress（警告色）、`[✓]` completed、`[-]` cancelled（faint 色）；沒有 todo 時不顯示。
+- **怎麼用**：預設啟用（可用 `/tk:todoNudge` 關閉）。模型呼叫 `todowrite` 即建立 / 更新本 session 的清單（每次送出完整清單；`status` 為 `pending` / `in_progress` / `completed` / `cancelled`），側欄「Todo」清單會顯示（本插件的清單，接在 omo-v2 區塊下方；host 內建 Todo 區塊可用 `"-opencode.sidebar.todo"` 關閉，見「E. 功能開關」）。`/cancel-ralph` 停止本 session 的自動續作；`/ralph-loop` 重新啟動。停止狀態以 session 為單位，session 結束即恢復。
 - **實現位置**：`src/todo-continuation.ts`
   - `attachTodoContinuation(session, tool, state, nudge, options)`：`ctx.session.hook("experimental.idle")`（先經 `options.todos` 讀取插件自身儲存的清單；背景工作仍在執行時不續作）＋ `ctx.tool.hook("execute.after")` 追蹤 `todowrite` 的清單（host 或插件提供的版本皆適用；V2 沒有 todo API）。
   - `src/tools/todo.ts` `makeTodoTool(dir)`：插件自帶的 `todowrite`，`execute` 把清單寫入 `<專案>/.omo-v2/todos/<sessionID>.json`，結果比照 host（`Todos updated: 1/3 completed, …`／`Todos cleared`、`metadata.todos`）；`src/index.ts` 在 `tool.transform` 內以 `ed.list()` 檢查，host 已提供 `todowrite` 時不重複註冊。
@@ -221,7 +223,7 @@ cd s12ryt-oh-my-opencodev2 && bun install
 ```
 src/
   index.ts            入口：Plugin.define，setup 接上所有模組，cleanup 釋放
-  tui.ts              TUI 入口（@opencode/plugin/tui）：側欄開關列 + /omo 對話框 + /tk:<feature> 切換（toast，不送訊息）
+  tui.ts              TUI 入口（@opencode/plugin/tui）：側欄開關列 + Todo 清單 + /omo 對話框 + /tk:<feature> 切換（toast，不送訊息）
   flags.ts            開關定義與 flags.json 存取
   statusline.ts       TUI 用：readFlags / statusItems / statusLine / toggleFlag
   status.ts           系統提示狀態列 + RPC status
