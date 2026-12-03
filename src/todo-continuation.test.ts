@@ -1,7 +1,7 @@
 // todo-continuation（omo todo-continuation-enforcer 精簡版）測試
-// L14-L29 純函式：getIncompleteCount / buildContinuationPrompt / decide（停止、無 todo、背景、冷卻、停滯、連續失敗）
-// L31-L37 createContinuationState：start / stop / isStopped
-// L39-L70 attachTodoContinuation：idle → nudge、背景工作不催、停止不催、失敗計數、todowrite 追蹤
+// L18 TODOS / L24 fakeHooks / L30-L88 純函式：getIncompleteCount / buildContinuationPrompt / decide（停止、無 todo、背景、冷卻、停滯、連續失敗）
+// L90-L100 createContinuationState：start / stop / isStopped
+// L102-L172 attachTodoContinuation：idle → nudge、背景工作不催、停止不催、失敗計數、todowrite 追蹤、idle 時讀自身儲存清單
 
 import { describe, expect, test } from "bun:test";
 import {
@@ -151,6 +151,22 @@ describe("attachTodoContinuation", () => {
     h.tick(COOLDOWN_MS * 2 + 1);
     await h.session.fns["experimental.idle"]({ sessionID: "s", background: [] });
     expect(h.nudges.length).toBe(2);
-    expect(h.state.get("s").consecutiveFailures).toBe(0);
+        expect(h.state.get("s").consecutiveFailures).toBe(0);
+  });
+  test("reads the list from the plugin's own store on idle and keeps tracked todos when the store is absent", async () => {
+    const session = fakeHooks();
+    const tool = fakeHooks();
+    const nudges: string[] = [];
+    await attachTodoContinuation(session.target, tool.target, createContinuationState(), async (_id, text) => void nudges.push(text), {
+      todos: (id) => (id === "stored" ? [{ content: "from disk", status: "pending" }] : undefined),
+    });
+    tool.fns["execute.after"]({ tool: "todowrite", status: "completed", sessionID: "tracked", input: { todos: TODOS } });
+    await session.fns["experimental.idle"]({ sessionID: "unknown", background: [] });
+    expect(nudges.length).toBe(0);
+    await session.fns["experimental.idle"]({ sessionID: "stored", background: [] });
+    await session.fns["experimental.idle"]({ sessionID: "tracked", background: [] });
+    expect(nudges.length).toBe(2);
+    expect(nudges[0]).toContain("[pending] from disk");
+    expect(nudges[1]).toContain("[in_progress] b");
   });
 });

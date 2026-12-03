@@ -1,14 +1,15 @@
 // 入口 smoke 測試
-// L12-L74 fakeCtx：假 ctx（location / tool.transform + tool.hook / command / session.prompt + session.hook + session.synthetic / event.subscribe 可推送 / rpc.register / plugin.list）
-// L77-L79 案例：plugin.id；L80-L128 案例：覆蓋 read/edit/webfetch、tool/session hook、事件訂閱 3 次、只註冊 /ralph-loop /cancel-ralph（/tk:<feature> 已移到 TUI）、idle 續作走 synthetic、R9 session.deleted 清理後可再次續作、cleanup 可執行
-// L130-L170 案例：E1 read 注入 README、E2 todoNudge off 不續作、系統提示狀態列、rpc status、context hook 刪 skill + 改名
+// L11-L79 fakeCtx：假 ctx（location / tool.transform + tool.hook（editor.list 可注入 host 既有工具）/ command / session.prompt + session.hook + session.synthetic / event.subscribe 可推送 / rpc.register / plugin.list）
+// L81-L83 案例：plugin.id；L84-L133 案例：覆蓋 read/edit/webfetch、tool/session hook、事件訂閱 3 次、只註冊 /ralph-loop /cancel-ralph（/tk:<feature> 已移到 TUI）、idle 續作走 synthetic、R9 session.deleted 清理後可再次續作、cleanup 可執行
+// L135-L173 案例：E1 read 注入 README、E2 todoNudge off 不續作、系統提示狀態列、rpc status、context hook 刪 skill + 改名；L175-L194 案例：host 未提供 todowrite 才自帶、續作讀自身儲存、session.deleted 清 todo 檔
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import plugin from "./index";
 
-function fakeCtx(promptCalls: unknown[], synthCalls: unknown[], rpcDefs: unknown[]) {
+function fakeCtx(promptCalls: unknown[], synthCalls: unknown[], rpcDefs: unknown[], existing: Array<{ name: string }> = []) {
+  const tools: Array<{ name: string; execute: (input: unknown, context: { sessionID: string }) => Promise<unknown> }> = [];
   const subscribes: unknown[] = [];
   const listeners: Array<(e: unknown) => void> = [];
   const pushEvent = (e: unknown) => listeners.forEach((l) => l(e));
@@ -22,7 +23,11 @@ function fakeCtx(promptCalls: unknown[], synthCalls: unknown[], rpcDefs: unknown
     location: { directory: mkdtempSync(join(tmpdir(), "omo-index-")) },
     tool: {
       transform: async (fn: (ed: unknown) => void) => {
-        fn({ remove: (id: string) => removed.push(id), add: (t: { name: string }) => added.push(t.name) });
+        fn({
+          list: () => existing,
+          remove: (id: string) => removed.push(id),
+          add: (t: { name: string }) => { added.push(t.name); tools.push(t as (typeof tools)[number]); },
+        });
         return reg();
       },
       hook: async (name: string, fn: (e: unknown) => unknown) => {
@@ -69,7 +74,7 @@ function fakeCtx(promptCalls: unknown[], synthCalls: unknown[], rpcDefs: unknown
   };
   const runToolHook = (name: string, e: unknown) => Promise.all((hooks[name] ?? []).map((fn) => fn(e)));
   const runSessionHook = (name: string, e: unknown) => Promise.all((sessionHooks[name] ?? []).map((fn) => fn(e)));
-  return { ctx, removed, added, cmds, hooks, sessionHooks, runToolHook, runSessionHook, subscribes, pushEvent };
+  return { ctx, removed, added, tools, cmds, hooks, sessionHooks, runToolHook, runSessionHook, subscribes, pushEvent };
 }
 
 describe("plugin entry", () => {
@@ -84,7 +89,7 @@ describe("plugin entry", () => {
     const cleanup = await plugin.setup(ctx as never);
     expect(subscribes.length).toBe(3);
     expect(removed).toEqual(["read", "edit", "webfetch"]);
-    expect(added).toEqual(["read", "edit", "webfetch", "skill_find", "skill_use", "skill_resource"]);
+    expect(added).toEqual(["read", "edit", "webfetch", "skill_find", "skill_use", "skill_resource", "todowrite"]);
     expect(Object.keys(hooks).sort()).toEqual(["execute.after", "execute.before"]);
     expect(Object.keys(sessionHooks).sort()).toEqual(["context", "experimental.idle"]);
     expect(sessionHooks.context.length).toBe(2);
@@ -166,5 +171,24 @@ describe("plugin entry", () => {
     expect(Object.keys(rpcDefs[0].def.methods)).toEqual(["status"]);
     expect((await rpcDefs[0].handlers.status()).text).toContain("todoNudge: off");
     expect(hooks["execute.after"]?.length).toBeGreaterThan(0);
+  });
+  test("registers its own todowrite only when the host provides none, and continues from the stored list", async () => {
+    const synth: unknown[] = [];
+    const a = fakeCtx([], synth, []);
+    await plugin.setup(a.ctx as never);
+    const todo = a.tools.find((t) => t.name === "todowrite")!;
+    await todo.execute({ todos: [{ content: "stored task", status: "pending" }] }, { sessionID: "ses_9" });
+    const file = join(a.ctx.location.directory, ".omo-v2", "todos", "ses_9.json");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual([{ content: "stored task", status: "pending" }]);
+    await a.runSessionHook("experimental.idle", { sessionID: "ses_9", background: [] });
+    expect(synth.length).toBe(1);
+    expect((synth[0] as { sessionID: string; text: string }).sessionID).toBe("ses_9");
+    expect((synth[0] as { text: string }).text).toContain("[pending] stored task");
+    a.pushEvent({ type: "session.deleted", data: { sessionID: "ses_9" } });
+    await new Promise((r) => setTimeout(r, 15));
+    expect(existsSync(file)).toBe(false);
+    const b = fakeCtx([], [], [], [{ name: "bash" }, { name: "todowrite" }]);
+    await plugin.setup(b.ctx as never);
+    expect(b.added.filter((name) => name === "todowrite")).toEqual([]);
   });
 });

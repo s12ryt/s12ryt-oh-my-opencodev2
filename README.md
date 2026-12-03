@@ -67,7 +67,7 @@ cd s12ryt-oh-my-opencodev2 && bun install
 | A5 | 覆蓋 `webfetch`（擋跨網域重新導向） | 自動 | `hooks/webfetch.ts` |
 | A6 | `write` 未讀既有檔保護 | 自動 | `hooks/write-guard.ts` |
 | A7 | 寫入復原（JSON 修復、註解警告、寬鬆 edit） | 自動 | `hooks/recovery.ts` |
-| B | todo 自動續作 | `/ralph-loop`、`/cancel-ralph`；受 `todoNudge` 開關 | `todo-continuation.ts`、`ralph-command.ts` |
+| B | todo 自動續作 | 自帶 `todowrite` 工具（host 2.4.3 預設不提供；host 有提供時不重複註冊）；`/ralph-loop`、`/cancel-ralph`；受 `todoNudge` 開關 | `todo-continuation.ts`、`ralph-command.ts`、`tools/todo.ts` |
 | C | 桌面通知 | 自動 | `notify.ts` |
 | C + E | 狀態列 | 自動（系統提示）、RPC `s12ryt-omo-v2.status`、TUI 側欄 | `status.ts`、`tui.ts` |
 | D | skill 三工具 | 模型呼叫 `skill_find` / `skill_use` / `skill_resource` | `skill-tools.ts` |
@@ -142,12 +142,14 @@ cd s12ryt-oh-my-opencodev2 && bun install
 - **怎麼用**：自動。修復後會在工具輸出附加 `[repaired invalid JSON: removed trailing commas / code fence]` 或 `[warning: unbalanced block comment in file]`。
 - **實現位置**：`src/hooks/recovery.ts` 的 `attachRecovery(tool)`（`ctx.tool.hook("execute.after")`，只處理 `.json` 與 `.ts/.tsx/.js/.jsx/.css/.c/.cpp`）；純函式 `repairJson`、`unbalancedComment`、`relaxedEdit`（供 `tools/edit.ts` 使用）。
 
-### B. todo 自動續作（`/ralph-loop`、`/cancel-ralph`）
+### B. todo 自動續作（自帶 `todowrite`、`/ralph-loop`、`/cancel-ralph`）
 
 - **用途**：session 閒置（模型停下來）但 todo 清單還有未完成項目時，自動送一段系統指示要模型繼續做，直到全部完成。omo 原版的 ralph loop 已棄用，這裡移植的是它現行的 `todo-continuation-enforcer`。
-- **怎麼用**：預設啟用（可用 `/tk:todoNudge` 關閉）。`/cancel-ralph` 停止本 session 的自動續作；`/ralph-loop` 重新啟動。停止狀態以 session 為單位，session 結束即恢復。
+- **自帶 `todowrite`**：OpenCode 2.4.3 把內建 `todowrite` 工具放在實驗旗標 `todo` 之後、預設不註冊，模型沒有待辦清單可用。本插件在 host 沒有提供時自帶同名工具（參數相同：`{ todos: [{ content, status }] }`）；想改用 host 版可在 `opencode.json` 設 `"experimental": { "todo": true }`，插件檢查到 host 已提供就不重複註冊。
+- **怎麼用**：預設啟用（可用 `/tk:todoNudge` 關閉）。模型呼叫 `todowrite` 即建立 / 更新本 session 的清單（每次送出完整清單；`status` 為 `pending` / `in_progress` / `completed` / `cancelled`），側欄內建「Todo」區塊會顯示。`/cancel-ralph` 停止本 session 的自動續作；`/ralph-loop` 重新啟動。停止狀態以 session 為單位，session 結束即恢復。
 - **實現位置**：`src/todo-continuation.ts`
-  - `attachTodoContinuation(session, tool, state, nudge, options)`：`ctx.session.hook("experimental.idle")`（背景工作仍在執行時不續作）＋ `ctx.tool.hook("execute.after")` 追蹤 `todowrite` 的清單（V2 沒有 todo API）。
+  - `attachTodoContinuation(session, tool, state, nudge, options)`：`ctx.session.hook("experimental.idle")`（先經 `options.todos` 讀取插件自身儲存的清單；背景工作仍在執行時不續作）＋ `ctx.tool.hook("execute.after")` 追蹤 `todowrite` 的清單（host 或插件提供的版本皆適用；V2 沒有 todo API）。
+  - `src/tools/todo.ts` `makeTodoTool(dir)`：插件自帶的 `todowrite`，`execute` 把清單寫入 `<專案>/.omo-v2/todos/<sessionID>.json`，結果比照 host（`Todos updated: 1/3 completed, …`／`Todos cleared`、`metadata.todos`）；`src/index.ts` 在 `tool.transform` 內以 `ed.list()` 檢查，host 已提供 `todowrite` 時不重複註冊。
   - `decide(state, now, backgroundCount)` 決定是否續作：已停止 / 全部完成 / 無 todo → 跳過；冷卻 5 秒（失敗每次加倍，最多 2⁵）；同一清單連續 3 次未變化（停滯）或連續失敗 5 次 → 停止（5 分鐘後重置）。
   - 續作訊息 `buildContinuationPrompt`：`[SYSTEM DIRECTIVE: S12RYT-OH-MY-OPENCODEV2 - TODO CONTINUATION]` + 進度 `[Status: done/total completed, N remaining]` + `Remaining tasks:` 清單，以 `ctx.session.synthetic` 送入同一 session。
   - 多個插件實例（多個 location runtime）共用 `.omo-v2/continuation/` 的 claim 檔（`src/claim.ts`），同一次閒置只續作一次。
@@ -211,6 +213,7 @@ cd s12ryt-oh-my-opencodev2 && bun install
 | `images/` | 縮圖快取 | A1 | A1 |
 | `notify/` | 通知去重 claim（5 秒） | C | C |
 | `continuation/` | 自動續作去重 claim（冷卻期內） | B | B |
+| `todos/` | 每 session 的 todo 清單（`<sessionID>.json`） | B（續作判斷、通知前的未完成檢查） | B（插件自帶的 `todowrite`；`session.deleted` 時刪除） |
 
 ## 專案結構
 
@@ -232,6 +235,7 @@ src/
   claim.ts            檔案 claim（多實例去重）
   tools/read.ts       A1：覆蓋 read
   tools/edit.ts       A1：覆蓋 edit
+  tools/todo.ts       B：自帶 todowrite（清單存 .omo-v2/todos/）
   hooks/image.ts      A1：圖片縮放（sharp）
   hooks/truncate.ts   A2：輸出截斷
   hooks/bash-guard.ts A3：cat 防護
@@ -286,4 +290,4 @@ bunx tsc --noEmit # 型別檢查
 
 ## 來源
 
-功能行為參考 oh-my-openagent 3.15.2（`todo-continuation-enforcer`、`directoryReadmeInjector` / `directoryAgentsInjector` / `rulesInjector`、`session-notification`、`auto-update-checker`）與 opencode-skillful 1.2.5 原始碼；兩者皆為 V1 插件，本插件以 `@opencode/plugin` 2.x API 重寫，未包含其原始碼。
+功能行為參考 oh-my-openagent 5.1.30（`todo-continuation-enforcer`、`directoryReadmeInjector` / `directoryAgentsInjector` / `rulesInjector`、`session-notification`、`auto-update-checker`）與 opencode-skillful 1.2.5 原始碼；兩者皆為 V1 插件，本插件以 `@opencode/plugin` 2.x API 重寫，未包含其原始碼。

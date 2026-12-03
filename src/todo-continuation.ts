@@ -3,7 +3,7 @@
 // L24-L36 純函式：getIncompleteCount L24 / getTodoSnapshot L28 / buildContinuationPrompt L32
 // L39-L48 型別 SessionState / Decision；L50 decide：是否續作（停止 / 全完成 / 無 todo / 背景 / 失敗上限 / 冷卻 / 停滯）
 // L71  createContinuationState（型別 L110）：每 session 狀態與 start / stop / setTodos / recordInjected / recordFailure / clear（R9）
-// L116-L142 attachTodoContinuation：experimental.idle → nudge（options.claim 防多實例重複）；todowrite execute.after → 記錄 todos
+// L116-L148 attachTodoContinuation：experimental.idle → 先讀 options.todos 的自身儲存清單 → nudge（options.claim 防多實例重複）；todowrite execute.after → 記錄 todos
 
 export type Todo = { content: string; status: string; id?: string; priority?: string };
 
@@ -118,11 +118,17 @@ export async function attachTodoContinuation(
   tool: HookTarget,
   state: ContinuationState,
   nudge: (sessionID: string, text: string) => Promise<unknown>,
-  options: { now?: () => number; claim?: (sessionID: string, ttlMs: number) => boolean } = {},
+  options: {
+    now?: () => number;
+    claim?: (sessionID: string, ttlMs: number) => boolean;
+    todos?: (sessionID: string) => Todo[] | undefined;
+  } = {},
 ) {
   const now = options.now ?? (() => Date.now());
   const idle = await session.hook("experimental.idle", async (e: IdleEvent) => {
     const s = state.get(e.sessionID);
+    const stored = options.todos?.(e.sessionID);
+    if (stored) state.setTodos(e.sessionID, stored);
     if (decide(s, now(), e.background?.length ?? 0).action !== "continue") return;
     s.lastInjectedAt = now();
     try {

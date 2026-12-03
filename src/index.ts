@@ -1,9 +1,9 @@
 // s12ryt-oh-my-opencodev2 入口（omo 功能的 V2 移植）
-// L31    plugin id 常數
-// L33-L101 setup：flags 持久化、skill 掃描、A2–A7 工具治理 hook、E1 read 注入（受 inject 開關）、B todo 續作（experimental.idle + synthetic，受 todoNudge 開關、claim 防多實例重複）、
+// L32    plugin id 常數
+// L36-L110 setup：flags 持久化、skill 掃描、A2–A7 工具治理 hook、E1 read 注入（受 inject 開關）、B todo 續作（experimental.idle + synthetic，受 todoNudge 開關、idle 時讀自身 todo 儲存、claim 防多實例重複）、
 //                C 桌面通知（session.idle 延遲通知 + 子 session 背景任務 → 父 session synthetic；claim 防多實例重複）、F 相依套件更新檢查、狀態列（系統提示 context hook + rpc status）、
-//                D context hook 刪除內建 skill 工具 + G milestone_artifact_search 改名 artifact_search、覆蓋 read/edit/webfetch、註冊 skill 三工具與 /ralph-loop、/cancel-ralph（/tk:<feature> 改由 TUI 端處理，不送訊息給 agent）、
-//                R9 session.deleted 統一清理（continuation / write-guard / inject 快取）、cleanup
+//                D context hook 刪除內建 skill 工具 + G milestone_artifact_search 改名 artifact_search、覆蓋 read/edit/webfetch、註冊 skill 三工具、host 未提供時自帶 todowrite、/ralph-loop、/cancel-ralph（/tk:<feature> 改由 TUI 端處理，不送訊息給 agent）、
+//                R9 session.deleted 統一清理（continuation / todo 檔 / write-guard / inject 快取）、cleanup
 import { Plugin } from "@opencode/plugin";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -26,6 +26,7 @@ import { attachTodoContinuation, createContinuationState, getIncompleteCount } f
 import type { CommandInvocation } from "./types";
 import { makeEditTool } from "./tools/edit";
 import { makeReadTool } from "./tools/read";
+import { loadTodos, makeTodoTool, removeTodos } from "./tools/todo";
 import { attachUpdateCheck } from "./update-check";
 
 export const ID = "s12ryt-oh-my-opencodev2";
@@ -36,6 +37,7 @@ export default Plugin.define({
     const dataDir = join(ctx.location.directory, ".omo-v2");
     const store = createFlagStore(join(dataDir, "flags.json"));
     const continuation = createContinuationState();
+    const todosDir = join(dataDir, "todos");
     const skills = scanSkills([
       join(ctx.location.directory, ".opencode", "skills"),
       join(homedir(), ".claude", "skills"),
@@ -52,8 +54,12 @@ export default Plugin.define({
         return !!s && getIncompleteCount(s.todos ?? []) > 0;
       },
     });
-    const disposeContinuation = await attachTodoContinuation(ctx.session as never, ctx.tool as never, continuation, (sessionID, text) =>
-      store.get("todoNudge") ? ctx.session.synthetic({ sessionID, text }) : Promise.resolve(),
+    const disposeContinuation = await attachTodoContinuation(
+      ctx.session as never,
+      ctx.tool as never,
+      continuation,
+      (sessionID, text) => (store.get("todoNudge") ? ctx.session.synthetic({ sessionID, text }) : Promise.resolve()),
+      { todos: (id) => loadTodos(todosDir, id) },
     );
     const disposeUpdateCheck = attachUpdateCheck({
       event: ctx.event as never,
@@ -63,6 +69,7 @@ export default Plugin.define({
     const injectReg = await attachInjectors(ctx.tool as never, store, { rootDir: ctx.location.directory });
     const disposeSessionCleanup = attachSessionCleanup(ctx.event as never, [
       { clear: (id) => continuation.clear(id) },
+      { clear: (id) => removeTodos(todosDir, id) },
       { clear: (id) => disposeWriteGuard.guard.clear(id) },
       { clear: (id) => injectReg.clear(id) },
     ]);
@@ -85,6 +92,8 @@ export default Plugin.define({
         ed.remove("webfetch");
         ed.add(makeWebfetchTool() as never);
         for (const t of skillTools) ed.add(t as never);
+        // host 2.4.3 以實驗旗標 todo 控制 todowrite，預設不註冊；host 有提供時不重複註冊
+        if (!ed.list().some((t) => t.name === "todowrite")) ed.add(makeTodoTool(todosDir) as never);
       }),
       await ctx.command.transform((ed) => {
         for (const c of makeRalphCommands(continuation, reply)) ed.add(c);
