@@ -1,6 +1,6 @@
 // 功能索引（移植自 opencode-skillful 1.2.5：skill_find / skill_use / skill_resource + 頂掉內建 skill）：
 // parseFrontmatter L18  scanSkills L27  findSkills L39  removeBuiltinSkill L47
-// makeSkillTools L53（skill_find / skill_use / skill_resource，含路徑穿越拒絕）
+// makeSkillTools L53（skill_find / skill_use / skill_resource，含路徑穿越拒絕；結果回 { content, metadata }）
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
@@ -10,7 +10,7 @@ export type SkillTool = {
   name: string;
   description: string;
   input: { type: "object"; properties: Record<string, unknown>; required?: string[] };
-  execute(input: Record<string, any>, context: { sessionID: string }): Promise<{ title: string; output: string; metadata: Record<string, unknown> }>;
+  execute(input: Record<string, any>, context: { sessionID: string }): Promise<{ content: string; metadata: Record<string, unknown> }>;
 };
 type Send = (sessionID: string, text: string) => Promise<unknown>;
 
@@ -70,7 +70,7 @@ export function makeSkillTools(skills: Skill[], send: Send): SkillTool[] {
     description: "Search for skills using natural query syntax",
     input: { type: "object", properties: { query: { type: ["string", "array"], items: { type: "string" } } }, required: ["query"] },
     async execute(input) {
-      return { title: "skill_find", output: JSON.stringify(findSkills(skills, input.query)), metadata: {} };
+      return { content: JSON.stringify(findSkills(skills, input.query)), metadata: {} };
     },
   };
   const skill_use: SkillTool = {
@@ -86,7 +86,7 @@ export function makeSkillTools(skills: Skill[], send: Send): SkillTool[] {
         loaded.push(name);
         await send(context.sessionID, readFileSync(skill.path, "utf8"));
       }
-      return { title: "skill_use", output: JSON.stringify({ loaded, not_found }), metadata: { loaded, not_found } };
+      return { content: JSON.stringify({ loaded, not_found }), metadata: { loaded, not_found } };
     },
   };
   const skill_resource: SkillTool = {
@@ -103,7 +103,7 @@ export function makeSkillTools(skills: Skill[], send: Send): SkillTool[] {
       const content = readFileSync(target, "utf8");
       await send(context.sessionID, content);
       const resource_mimetype = /\.(md|mdc)$/i.test(target) ? "text/markdown" : "text/plain";
-      return { title: "skill_resource", output: JSON.stringify({ result: "Resource injected successfully", resource_path: input.relative_path, resource_mimetype }), metadata: {} };
+      return { content: JSON.stringify({ result: "Resource injected successfully", resource_path: input.relative_path, resource_mimetype }), metadata: {} };
     },
   };
   return [skill_find, skill_use, skill_resource];

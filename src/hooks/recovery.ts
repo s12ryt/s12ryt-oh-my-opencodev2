@@ -2,11 +2,12 @@
 // L10-L20 repairJson：有效不動；去圍欄 / 尾逗號後可 parse 則 repaired
 // L22-L40 relaxedEdit：忽略 CRLF 與行尾空白比對，沿用 content EOL 與內行縮排
 // L42-L46 unbalancedComment：略過字串 / 模板字串 / 行註解後計 /* 與 */
-// L48-L72 attachRecovery：write .json 修復覆寫；write/edit 程式碼未閉合註解警告
+// L57-L80 attachRecovery：write .json 修復覆寫；write/edit 程式碼未閉合註解警告（讀寫 result.content）
 import { readFileSync, writeFileSync } from "node:fs";
 import type { HookLike } from "./write-guard";
+import { resultText, setResultText } from "./result-text";
 
-type Event = { tool?: string; status?: string; input?: { filePath?: unknown }; result?: { output?: unknown } };
+type Event = { tool?: string; status?: string; input?: { filePath?: unknown }; result?: { content?: unknown } };
 
 const CODE_EXT = /\.(ts|tsx|js|jsx|css|c|cpp)$/;
 
@@ -56,7 +57,8 @@ export function unbalancedComment(text: string): boolean {
 export async function attachRecovery(tool: HookLike) {
   return tool.hook("execute.after", (e: Event) => {
     const p = typeof e.input?.filePath === "string" ? e.input.filePath : undefined;
-    if (e.status !== "completed" || p === undefined || !e.result || typeof e.result.output !== "string") return;
+    const before = resultText(e.result);
+    if (e.status !== "completed" || p === undefined || !e.result || before === undefined) return;
     const isJson = p.endsWith(".json");
     if (!isJson && !CODE_EXT.test(p)) return;
     let text: string;
@@ -69,10 +71,10 @@ export async function attachRecovery(tool: HookLike) {
       const r = repairJson(text);
       if (r.repaired) {
         writeFileSync(p, r.text);
-        e.result.output += "\n[repaired invalid JSON: removed trailing commas / code fence]";
+        setResultText(e.result, before + "\n[repaired invalid JSON: removed trailing commas / code fence]");
       }
     } else if (CODE_EXT.test(p) && unbalancedComment(text)) {
-      e.result.output += "\n[warning: unbalanced block comment in file]";
+      setResultText(e.result, before + "\n[warning: unbalanced block comment in file]");
     }
   });
 }

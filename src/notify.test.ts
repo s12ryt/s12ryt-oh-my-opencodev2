@@ -1,18 +1,12 @@
 // C 組通知（omo session-notification / background-notification 精簡版）
-// L10-L14 imports / sleep
-// L16-L38 detectPlatform
-// L41 escapePsSingleQuoted / L50 buildWindowsToastScript
-// L60 buildReadyNotification / lastNonEmptyLine
-// L74 sendDesktopNotification
-// L99 createIdleNotificationScheduler
-// L143 createNotificationHandler
-// L183 formatBackgroundNotification / createPendingNotifications / attachNotifications
-// L83-L96 attachNotifications
+// L4-L25 imports / L27 sleep / L29-L37 collector / fakeRun
+// describe：L39 detectPlatform、L48 windows toast script、L58 buildReadyNotification、L72 sendDesktopNotification、L97 createIdleNotificationScheduler、L141 createNotificationHandler、L186 createQuestionNotifier、L211 attachNotifications question hook、L232 background notifications
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  TITLE,
   PERMISSION_MESSAGE,
   QUESTION_MESSAGE,
   READY_MESSAGE,
@@ -21,6 +15,7 @@ import {
   buildWindowsToastScript,
   createIdleNotificationScheduler,
   createNotificationHandler,
+  createQuestionNotifier,
   createPendingNotifications,
   detectPlatform,
   escapePsSingleQuoted,
@@ -165,14 +160,18 @@ describe("createNotificationHandler", () => {
     await sleep(45);
     expect(b.sent).toHaveLength(0);
   });
-  test("question tool calls and ask permissions notify immediately, other calls only mark activity", async () => {
+  test("tool calls carry no tool name in host 2.4.3 so they only mark activity; permission asks notify once within the dedupe window", async () => {
     const { handler, sent } = setup();
-    await handler({ type: "session.tool.called", data: { sessionID: "s1", tool: "ask_user_question", input: { questions: [{ question: "Which color?" }] } } });
-    await handler({ type: "session.tool.called", data: { sessionID: "s1", tool: "question", input: { questions: [{ question: "Approve this permission?" }] } } });
+    await handler({ type: "session.tool.called", data: { sessionID: "s1", id: "call_1", input: { questions: [{ question: "Which color?" }] } } });
+    await handler({ type: "permission.asked", data: { sessionID: "s1", id: "perm_1", action: "bash", resources: ["*"] } });
     await handler({ type: "session.permissions", data: { sessionID: "s1", permissions: [{ action: "bash", resource: "*", effect: "ask" }] } });
     await handler({ type: "session.permissions", data: { sessionID: "s1", permissions: [{ action: "edit", resource: "*", effect: "allow" }] } });
-    await handler({ type: "session.tool.called", data: { sessionID: "s1", tool: "bash", input: { command: "ls" } } });
-    expect(sent.map((s) => s.message)).toEqual([QUESTION_MESSAGE, PERMISSION_MESSAGE, PERMISSION_MESSAGE]);
+    expect(sent.map((s) => s.message)).toEqual([PERMISSION_MESSAGE]);
+  });
+  test("a legacy session.permissions ask on its own still notifies", async () => {
+    const { handler, sent } = setup();
+    await handler({ type: "session.permissions", data: { sessionID: "s2", permissions: [{ action: "edit", resource: "*", effect: "ask" }] } });
+    expect(sent.map((s) => s.message)).toEqual([PERMISSION_MESSAGE]);
   });
   test("session.deleted resets the scheduler and shouldNotify can silence a session", async () => {
     const { handler, sent } = setup({ shouldNotify: (id) => id !== "sub1" });
@@ -181,6 +180,52 @@ describe("createNotificationHandler", () => {
     await handler({ type: "session.idle", data: { sessionID: "s1" } });
     await sleep(45);
     expect(sent.map((s) => s.sessionID)).toEqual(["s1"]);
+  });
+});
+
+describe("createQuestionNotifier", () => {
+  const setup = (shouldNotify?: (id: string) => boolean) => {
+    const { sent, send } = collector();
+    return { sent, notify: createQuestionNotifier({ send, shouldNotify }) };
+  };
+  test("question tool calls notify immediately, case-insensitively, without throwing on odd input", async () => {
+    const { notify, sent } = setup();
+    await notify({ tool: "question", sessionID: "s1", input: { questions: [{ header: "Color", question: "Which color?" }] } });
+    await notify({ tool: "Ask_User_Question", sessionID: "s1", input: { questions: [{ question: "Approve this permission?" }] } });
+    await notify({ tool: "askuserquestion", sessionID: "s1", input: "not an object" });
+    expect(sent).toEqual([
+      { sessionID: "s1", title: TITLE, message: QUESTION_MESSAGE },
+      { sessionID: "s1", title: TITLE, message: PERMISSION_MESSAGE },
+      { sessionID: "s1", title: TITLE, message: QUESTION_MESSAGE },
+    ]);
+  });
+  test("ignores other tools, missing sessions and filtered sessions", async () => {
+    const { notify, sent } = setup((id) => id !== "s2");
+    await notify({ tool: "bash", sessionID: "s1", input: { command: "ls" } });
+    await notify({ tool: "question", input: { questions: [] } });
+    await notify({ tool: "question", sessionID: "s2" });
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("attachNotifications question hook", () => {
+  test("registers an execute.before hook that notifies the main session only and disposes with the plugin", async () => {
+    const { calls, run } = fakeRun();
+    const hooks: Record<string, any> = {};
+    let disposed = 0;
+    const events = [{ type: "session.created", data: { sessionID: "c1", parentID: "p1" } }];
+    const cleanup = await attachNotifications(
+      { subscribe: () => (async function* () { for (const e of events) yield e; })() },
+      { synthetic: async () => undefined },
+      { run, platform: "win32", tool: { hook: async (name: string, fn: any) => { hooks[name] = fn; return { dispose() { disposed++; } }; } } },
+    );
+    await sleep(15);
+    await hooks["execute.before"]({ tool: "question", sessionID: "s1", input: { questions: [{ question: "Which color?" }] } });
+    await hooks["execute.before"]({ tool: "question", sessionID: "c1", input: { questions: [{ question: "Which color?" }] } });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].args.join(" ")).toContain("Agent is asking a question");
+    cleanup();
+    expect(disposed).toBe(1);
   });
 });
 
@@ -205,7 +250,7 @@ describe("background notifications", () => {
       { type: "session.execution.succeeded", data: { sessionID: "p1" } },
       { type: "session.idle", data: { sessionID: "p1" } },
     ];
-    const cleanup = attachNotifications(
+    const cleanup = await attachNotifications(
       { subscribe: () => (async function* () { for (const e of events) yield e; })() },
       { synthetic: async (input: unknown) => { synthetic.push(input); } },
       { run, platform: "win32", delay: 20, grace: 5 },
@@ -225,8 +270,8 @@ describe("background notifications", () => {
     const events = [{ type: "session.idle", data: { sessionID: "s1" } }];
     const subscribe = () => (async function* () { for (const e of events) yield e; })();
     const session = { synthetic: async () => {} };
-    const cleanupA = attachNotifications({ subscribe }, session, { run: a.run, platform: "win32", delay: 10, grace: 5, claimDir });
-    const cleanupB = attachNotifications({ subscribe }, session, { run: b.run, platform: "win32", delay: 10, grace: 5, claimDir });
+    const cleanupA = await attachNotifications({ subscribe }, session, { run: a.run, platform: "win32", delay: 10, grace: 5, claimDir });
+    const cleanupB = await attachNotifications({ subscribe }, session, { run: b.run, platform: "win32", delay: 10, grace: 5, claimDir });
     await sleep(60);
     expect(a.calls.length + b.calls.length).toBe(1);
     cleanupA();

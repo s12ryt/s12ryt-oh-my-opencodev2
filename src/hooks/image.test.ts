@@ -7,7 +7,7 @@ import { mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
-import { makeReadTool } from "../tools/read";
+import { makeReadTool, type FileContent } from "../tools/read";
 import { resizeImage, shouldResize } from "../hooks/image";
 
 const png = (w: number, h: number) =>
@@ -33,7 +33,7 @@ describe("image resizer", () => {
     const p = join(d, "big.jpg");
     writeFileSync(p, await jpeg(4000, 3000));
     const r = await makeReadTool({ maxImageBytes: 1000, imageCacheDir: d }).execute({ filePath: p }, undefined);
-    const file = r.content?.[0];
+    const file = (r.content as FileContent[])[0];
     expect(file?.type).toBe("file");
     if (file?.type !== "file") throw new Error("expected file content");
     const meta = await sharp(file.uri).metadata();
@@ -46,6 +46,6 @@ describe("image resizer", () => {
     const p = join(d, "small.png");
     writeFileSync(p, await png(20, 20));
     const r = await makeReadTool({ maxImageBytes: 100_000, imageCacheDir: d }).execute({ filePath: p }, undefined);
-    expect(r.content?.[0]).toEqual({ type: "file", uri: p, mime: "image/png", name: "small.png" });
+    expect((r.content as FileContent[])[0]).toEqual({ type: "file", uri: p, mime: "image/png", name: "small.png" });
   });
 });

@@ -79,14 +79,16 @@ describe("makeSkillTools", () => {
     expect(sent.length).toBe(1);
     expect(sent[0][0]).toBe("s1");
     expect(sent[0][1]).toContain("Run the alpha script.");
-    expect(JSON.parse(r.output)).toEqual({ loaded: ["alpha"], not_found: ["zzz"] });
+    expect(JSON.parse(r.content)).toEqual({ loaded: ["alpha"], not_found: ["zzz"] });
+    expect("output" in r).toBe(false);
   });
 
   test("skill_find returns matches as JSON", async () => {
     const tools = makeSkillTools(scanSkills([fixture()]), async () => undefined);
     const find = tools.find((t) => t.name === "skill_find")!;
     const r = await find.execute({ query: "beta" }, { sessionID: "s1" } as never);
-    expect(JSON.parse(r.output).skills.map((s: { name: string }) => s.name)).toEqual(["beta"]);
+    expect(JSON.parse(r.content).skills.map((s: { name: string }) => s.name)).toEqual(["beta"]);
+    expect("output" in r).toBe(false);
   });
 
   test("skill_resource injects scripts/* content and refuses traversal or unknown skill", async () => {
@@ -95,7 +97,8 @@ describe("makeSkillTools", () => {
     const tools = makeSkillTools(skills, async (_id, text) => { sent.push(text); });
     const res = tools.find((t) => t.name === "skill_resource")!;
     const ok = await res.execute({ skill_name: "alpha", relative_path: "scripts/run.sh" }, { sessionID: "s1" } as never);
-    expect(JSON.parse(ok.output).resource_path).toBe("scripts/run.sh");
+    expect(JSON.parse(ok.content).resource_path).toBe("scripts/run.sh");
+    expect("output" in ok).toBe(false);
     expect(sent[0]).toContain("echo alpha");
     await expect(res.execute({ skill_name: "alpha", relative_path: "scripts/../../notes.txt" }, { sessionID: "s1" } as never))
       .rejects.toThrow(/outside skill directory/);

@@ -1,6 +1,6 @@
 // A5 webfetchRedirectGuard：跨源 3xx 一律拒絕，同源可跟隨（≤ maxHops）
 // L10-L15 isCrossOriginRedirect：protocol 或 host 不同即跨源
-// L17-L42 makeWebfetchTool：redirect: "manual" 逐跳檢查；回 { title, output, metadata }
+// L17-L42 makeWebfetchTool：redirect: "manual" 逐跳檢查；回 { content, metadata }
 import type { ReadTool } from "../tools/read";
 
 export type FetchLike = (input: URL, init: { redirect: "manual" }) => Promise<Response>;
@@ -35,7 +35,7 @@ export function makeWebfetchTool(fetchImpl: FetchLike = fetch as FetchLike, maxH
           url = next;
           continue;
         }
-        return { title: url.href, output: await res.text(), metadata: { url: url.href, status: res.status } };
+        return { content: await res.text(), metadata: { url: url.href, status: res.status } };
       }
     },
   } satisfies ReadTool<{ url: string; format?: string }>;

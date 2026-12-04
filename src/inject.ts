@@ -7,10 +7,11 @@
  *  L89-L101 parseRuleFile（R4）：規則檔依 mtime / size 快取解析結果
  *  L104-L113 globToRegExp（R3 pattern 快取）/ L116-L124 shouldApplyRule：alwaysApply、glob 命中路徑或 basename、! 排除
  *  L127-L151 injectReadResult：附加 [Directory Context] [Project README] [Rule] 區塊，已注入者不重複
- *  L154-L165 attachInjectors：tool.execute.after 攔 read，受 store.get("inject") 控制，每 session 一個已注入集合；回傳 registration 附加 clear(sessionID)（R9）
+ *  L155-L167 attachInjectors：tool.execute.after 攔 read（讀寫 result.content：字串 / text part 陣列），受 store.get("inject") 控制，每 session 一個已注入集合；回傳 registration 附加 clear(sessionID)（R9）
  */
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { resultText, setResultText } from "./hooks/result-text";
 
 export const RULE_SOURCES = [".omo/rules", ".claude/rules", ".cursor/rules", ".github/instructions", ".sisyphus/rules"];
 const RULE_EXT = /\.(md|mdc)$/;
@@ -155,11 +156,12 @@ export async function attachInjectors(tool: { hook(name: "execute.after", fn: (e
   const perSession = new Map<string, Set<string>>();
   const registration = await tool.hook("execute.after", (e) => {
     if (e.tool !== "read" || e.status !== "completed") return;
-    if (typeof e.result?.output !== "string" || typeof e.input?.filePath !== "string") return;
+    const readText = resultText(e.result);
+    if (readText === undefined || typeof e.input?.filePath !== "string") return;
     if (!store.get("inject")) return;
     let set = perSession.get(e.sessionID);
     if (!set) perSession.set(e.sessionID, (set = new Set()));
-    e.result.output = injectReadResult({ rootDir: options.rootDir, filePath: e.input.filePath, text: e.result.output, injected: set }).text;
+    setResultText(e.result, injectReadResult({ rootDir: options.rootDir, filePath: e.input.filePath, text: readText, injected: set }).text);
   });
   return Object.assign(registration, { clear: (sessionID: string) => perSession.delete(sessionID) });
 }

@@ -27,14 +27,15 @@ describe("TodoWrite tool", () => {
       { content: "later", status: "pending" },
     ];
     const result = await tool.execute({ todos }, { sessionID: "ses_1" });
-    expect(result.output).toBe('Todos updated: 1/3 completed, 1 in progress, 1 pending. In progress: ["ship it"]');
-    expect(result.title).toBe("TodoWrite");
+    expect(result.content).toBe('Todos updated: 1/3 completed, 1 in progress, 1 pending. In progress: ["ship it"]');
+    expect("output" in result).toBe(false);
+    expect("title" in result).toBe(false);
     expect(result.metadata).toEqual({ todos });
     expect(JSON.parse(readFileSync(join(dir, "ses_1.json"), "utf8"))).toEqual(todos);
     expect(loadTodos(dir, "ses_1")).toEqual(todos);
     expect(loadTodos(dir, "ses_other")).toBeUndefined();
     const cleared = await tool.execute({ todos: [] }, { sessionID: "ses_1" });
-    expect(cleared.output).toBe("Todos cleared");
+    expect(cleared.content).toBe("Todos cleared");
     removeTodos(dir, "ses_1");
     expect(existsSync(join(dir, "ses_1.json"))).toBe(false);
   });

@@ -6,13 +6,14 @@
  *  L49-L57  parseRuleFrontmatter：單行、清單、alwaysApply、無 frontmatter
  *  L59-L67  shouldApplyRule：alwaysApply / glob 命中路徑與 basename / ! 排除 / 無 pattern 不套用
  *  L69-L88  injectReadResult：Directory Context + Project README + Rule 區塊格式；第二次不重複；.test.ts 套用 instructions
- *  L90-L104 attachInjectors：read 完成且開關 on → 附加；off / 非 read → 不動
+ *  L125-L148 attachInjectors：read 完成且開關 on → 附加（content 為 text part 陣列或字串）；off / 非 read → 不動
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { attachInjectors, findFilesUp, findRuleFiles, injectReadResult, parseRuleFrontmatter, shouldApplyRule } from "./inject";
+import { resultText } from "./hooks/result-text";
 
 const dirs: string[] = [];
 function fixture() {
@@ -121,21 +122,29 @@ describe("attachInjectors", () => {
     const cleanup = attachInjectors(tool as never, { get: () => flag }, { rootDir: root });
     return { root, fns, cleanup };
   }
-  test("read output gets injections when the switch is on", async () => {
+  test("read content gets injections when the switch is on", async () => {
     const { root, fns } = setup(true);
-    const e = { tool: "read", status: "completed", sessionID: "s1", input: { filePath: join(root, "src", "a.ts") }, result: { output: "body" } };
+    // host 2.4.3 在 execute.after 之前把字串 content 正規化成 text part 陣列
+    const e = { tool: "read", status: "completed", sessionID: "s1", input: { filePath: join(root, "src", "a.ts") }, result: { content: [{ type: "text", text: "body" }] } };
     await fns["execute.after"](e);
-    expect(e.result.output).toContain("[Project README:");
-    expect(e.result.output.startsWith("body")).toBe(true);
+    expect(resultText(e.result)?.startsWith("body")).toBe(true);
+    expect(resultText(e.result)).toContain("[Project README:");
   });
-  test("switch off or non-read tool leaves output untouched", async () => {
-    const { root, fns } = setup(false);
-    const e = { tool: "read", status: "completed", sessionID: "s1", input: { filePath: join(root, "src", "a.ts") }, result: { output: "body" } };
+  test("plain string content is supported too", async () => {
+    const { root, fns } = setup(true);
+    const e = { tool: "read", status: "completed", sessionID: "s1", input: { filePath: join(root, "src", "a.ts") }, result: { content: "body" } };
     await fns["execute.after"](e);
-    expect(e.result.output).toBe("body");
-    const edit = { tool: "edit", status: "completed", sessionID: "s1", input: { filePath: join(root, "src", "a.ts") }, result: { output: "edited" } };
+    expect(typeof e.result.content).toBe("string");
+    expect(resultText(e.result)?.startsWith("body")).toBe(true);
+  });
+  test("switch off or non-read tool leaves content untouched", async () => {
+    const { root, fns } = setup(false);
+    const e = { tool: "read", status: "completed", sessionID: "s1", input: { filePath: join(root, "src", "a.ts") }, result: { content: [{ type: "text", text: "body" }] } };
+    await fns["execute.after"](e);
+    expect(e.result.content).toEqual([{ type: "text", text: "body" }]);
+    const edit = { tool: "edit", status: "completed", sessionID: "s1", input: { filePath: join(root, "src", "a.ts") }, result: { content: "edited" } };
     await fns["execute.after"](edit);
-    expect(edit.result.output).toBe("edited");
+    expect(edit.result.content).toBe("edited");
   });
   test("rule files really exist for the fixture", () => {
     const root = fixture();

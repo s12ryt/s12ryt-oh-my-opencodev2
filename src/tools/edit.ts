@@ -2,7 +2,7 @@
 // A7 editErrorRecovery：not found 時以寬鬆比對（忽略空白 / EOL 差異）復原一次
 // L12-L17 stripHashline：oldString 每行皆帶 `N: ` 前綴時移除前綴
 // L19-L27 applyEdit：回傳 {content} 或 {error}
-// L43-L67 makeEditTool：讀檔 → applyEdit →（not found → relaxedEdit）→ 寫檔，失敗拋錯
+// L43-L67 makeEditTool：讀檔 → applyEdit →（not found → relaxedEdit）→ 寫檔，失敗拋錯；結果回 { content, metadata }
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { relaxedEdit } from "../hooks/recovery";
@@ -40,7 +40,7 @@ export interface EditTool {
   name: string;
   description: string;
   input: object;
-  execute(input: EditInput, context: unknown): Promise<{ title: string; output: string; metadata: Record<string, unknown> }>;
+  execute(input: EditInput, context: unknown): Promise<{ content: string; metadata: Record<string, unknown> }>;
 }
 
 export function makeEditTool(): EditTool {
@@ -59,12 +59,12 @@ export function makeEditTool(): EditTool {
         const relaxed = relaxedEdit(before, input.oldString, input.newString);
         if (relaxed !== undefined) {
           writeFileSync(input.filePath, relaxed);
-          return { title: input.filePath, output: `Edited ${input.filePath} (relaxed match: whitespace/EOL differences ignored)`, metadata: { filePath: input.filePath, diff: relaxed, relaxed: true } };
+          return { content: `Edited ${input.filePath} (relaxed match: whitespace/EOL differences ignored)`, metadata: { filePath: input.filePath, diff: relaxed, relaxed: true } };
         }
       }
       if (r.error || r.content === undefined) throw new Error(r.error ?? "edit failed");
       writeFileSync(input.filePath, r.content);
-      return { title: input.filePath, output: `Edited ${input.filePath}`, metadata: { filePath: input.filePath, diff: r.content } };
+      return { content: `Edited ${input.filePath}`, metadata: { filePath: input.filePath, diff: r.content } };
     },
   };
 }

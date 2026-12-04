@@ -2,8 +2,8 @@
 // 功能索引：
 //   L11  TODO_STATUSES；L13 normalizeTodos：清洗清單（丟掉無字串 content 的項目、未知 status → pending）
 //   L22-L45 todoFile / saveTodos / loadTodos / removeTodos：以 session 為單位存 <專案>/.omo-v2/todos/<sessionID>.json
-//   L47-L56 summarizeTodos：結果文字（比照 host：「Todos updated: 1/3 completed, …」/「Todos cleared」）
-//   L58-L82 makeTodoTool(dir)：TodoWrite 工具（即 todowrite）（input { todos: [{ content, status }] }）
+//   L47-L56 summarizeTodos：結果文字，放在 content（比照 host：「Todos updated: 1/3 completed, …」/「Todos cleared」）
+//   L58-L82 makeTodoTool(dir)：TodoWrite 工具（即 todowrite；結果回 { content, metadata }，未宣告 output schema 不可回 output）（input { todos: [{ content, status }] }）
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Todo } from "../todo-continuation";
@@ -76,7 +76,7 @@ export function makeTodoTool(dir: string) {
     },
     async execute(input: { todos?: unknown }, context: { sessionID: string }) {
       const todos = saveTodos(dir, context.sessionID, input.todos);
-      return { title: "TodoWrite", output: summarizeTodos(todos), metadata: { todos } };
+      return { content: summarizeTodos(todos), metadata: { todos } };
     },
   };
 }

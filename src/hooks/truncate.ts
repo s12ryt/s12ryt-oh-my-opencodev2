@@ -1,9 +1,10 @@
 // A2 toolOutputTruncator（omo B 群）
 // L10-L15  TruncateLimits / TruncateResult 型別
 // L17-L38  truncateOutput：依行數 / bytes 閾值截斷（行數以 indexOf 計數、只 split 前 maxLines 行，R14），完整輸出存檔並在結尾附路徑
-// L40-L48  attachTruncator：掛 tool hook execute.after，改寫 result.output
+// L39-L46  attachTruncator：掛 tool hook execute.after，改寫 result.content（字串 / text part 陣列）
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { resultText, setResultText } from "./result-text";
 
 export interface TruncateLimits { maxLines: number; maxBytes: number }
 export interface TruncateResult { output: string; truncated: boolean; savedTo?: string }
@@ -39,6 +40,7 @@ export async function attachTruncator(tool: HookLike, limits: TruncateLimits, sa
   return tool.hook("execute.after", (e) => {
     if (e.status !== "completed") return;
     const r = e.result;
-    if (r && typeof r.output === "string") r.output = truncateOutput(r.output, limits, saveDir).output;
+    const text = resultText(r);
+    if (text !== undefined) setResultText(r, truncateOutput(text, limits, saveDir).output);
   });
 }

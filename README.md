@@ -110,7 +110,7 @@ cd s12ryt-oh-my-opencodev2 && bun install
 - **用途**：`read` 每行帶行號前綴（`N: `），圖片過大自動縮小；`edit` 接受帶行號前綴的 `oldString`，找不到時嘗試寬鬆比對。
 - **怎麼用**：自動（`ctx.tool.transform` 以本插件的 `read` / `edit` 取代內建同名工具）。`edit` 參數：`filePath`、`oldString`、`newString`、`replaceAll`。
 - **實現位置**：
-  - `src/tools/read.ts` `makeReadTool`：文字 → `numberLines`；圖片（png / jpeg / webp / gif / tiff）先 `stat` 大小，超過 1 MB 才讀入並以 sharp 縮到長邊 1568，縮圖存 `<專案>/.omo-v2/images/<sha1>.png|.jpg`，以 `content: [{ type: "file" }]` 回傳。
+  - `src/tools/read.ts` `makeReadTool`：文字 → `numberLines`；圖片（png / jpeg / webp / gif / tiff）先 `stat` 大小，超過 1 MB 才讀入並以 sharp 縮到長邊 1568，縮圖存 `<專案>/.omo-v2/images/<sha1>.png|.jpg`，以 `content: [{ type: "file" }]` 回傳。 文字結果以 `content`（字串）回傳，不含 `output` / `title`：V2 規則是未宣告 output schema 的工具結果不得帶 `output`，否則 host 會記成呼叫失敗（工具列顯示 ✗）；本插件的 read / edit / webfetch / skill 工具與 `TodoWrite` 都遵守。
   - `src/hooks/image.ts`：`shouldResize`、`resizeImage`（sharp 以 dynamic import 延遲載入）、`imageMime`。
   - `src/tools/edit.ts`：`stripHashline`（去掉 `N: ` 前綴）、`applyEdit`（單次掃描計數；錯誤訊息 `oldString not found in file`、`multiple matches (N) of oldString; add more context or set replaceAll`）；not found 時呼叫 `relaxedEdit`（忽略行尾空白與 CRLF / LF 差異，保留縮排），成功會在輸出標示 `relaxed match`。
 
@@ -118,7 +118,7 @@ cd s12ryt-oh-my-opencodev2 && bun install
 
 - **用途**：任何工具輸出超過 2000 行或 50 KB 時截斷，避免吃光上下文。
 - **怎麼用**：自動。截斷後輸出尾端會附一行提示，告知全文存在哪裡：`<專案>/.omo-v2/tool-output/tool-output-<時間戳>-<序號>.txt`。
-- **實現位置**：`src/hooks/truncate.ts` 的 `attachTruncator(tool, { maxLines, maxBytes }, dir)`，以 `ctx.tool.hook("execute.after")` 處理 `result.output`；`truncateOutput` 只掃描前 maxLines 行。
+- **實現位置**：`src/hooks/truncate.ts` 的 `attachTruncator(tool, { maxLines, maxBytes }, dir)`，以 `ctx.tool.hook("execute.after")` 處理 `result.content`（經 `src/hooks/result-text.ts` 的 `resultText` / `setResultText`，同時支援字串與 host 正規化後的 `[{ type: "text", text }]`）；`truncateOutput` 只掃描前 maxLines 行。
 
 ### A3. `bash` 大檔 `cat` 防護
 
@@ -152,7 +152,7 @@ cd s12ryt-oh-my-opencodev2 && bun install
 - **怎麼用**：預設啟用（可用 `/tk:todoNudge` 關閉）。模型呼叫 `TodoWrite` 即建立 / 更新本 session 的清單（每次送出完整清單；`status` 為 `pending` / `in_progress` / `completed` / `cancelled`），側欄「Todo」清單會顯示（本插件的清單，接在 omo-v2 區塊下方）。`/cancel-ralph` 停止本 session 的自動續作；`/ralph-loop` 重新啟動。停止狀態以 session 為單位，session 結束即恢復。
 - **實現位置**：`src/todo-continuation.ts`
   - `attachTodoContinuation(session, tool, state, nudge, options)`：`ctx.session.hook("experimental.idle")`（先經 `options.todos` 讀取插件自身儲存的清單；背景工作仍在執行時不續作）＋ `ctx.tool.hook("execute.after")` 追蹤 `todowrite` / `TodoWrite` 的清單（host 或插件提供的版本皆適用；V2 沒有 todo API）。
-  - `src/tools/todo.ts` `makeTodoTool(dir)`：插件自帶的 `TodoWrite`，`execute` 把清單寫入 `<專案>/.omo-v2/todos/<sessionID>.json`，結果比照 host（`Todos updated: 1/3 completed, …`／`Todos cleared`、`metadata.todos`）；`src/index.ts` 在 `tool.transform` 內以 `ed.list()` 檢查，host 已提供 `todowrite` 或 `TodoWrite` 時不重複註冊。
+  - `src/tools/todo.ts` `makeTodoTool(dir)`：插件自帶的 `TodoWrite`，`execute` 把清單寫入 `<專案>/.omo-v2/todos/<sessionID>.json`，結果文字放在 `content`（比照 host：`Todos updated: 1/3 completed, …`／`Todos cleared`）並帶 `metadata.todos`；`src/index.ts` 在 `tool.transform` 內以 `ed.list()` 檢查，host 已提供 `todowrite` 或 `TodoWrite` 時不重複註冊。
   - `decide(state, now, backgroundCount)` 決定是否續作：已停止 / 全部完成 / 無 todo → 跳過；冷卻 5 秒（失敗每次加倍，最多 2⁵）；同一清單連續 3 次未變化（停滯）或連續失敗 5 次 → 停止（5 分鐘後重置）。
   - 續作訊息 `buildContinuationPrompt`：`[SYSTEM DIRECTIVE: S12RYT-OH-MY-OPENCODEV2 - TODO CONTINUATION]` + 進度 `[Status: done/total completed, N remaining]` + `Remaining tasks:` 清單，以 `ctx.session.synthetic` 送入同一 session。
   - 多個插件實例（多個 location runtime）共用 `.omo-v2/continuation/` 的 claim 檔（`src/claim.ts`），同一次閒置只續作一次。
@@ -163,10 +163,10 @@ cd s12ryt-oh-my-opencodev2 && bun install
 - **用途**：模型停下來等你、問你問題、需要權限，或背景任務結束時，跳出系統桌面通知。
 - **怎麼用**：自動。
   - session 閒置 1.5 秒後：「OpenCode · <session 標題>」+ `Agent is ready for input` + 最後一則使用者 / 助理訊息摘要；這 1.5 秒內有任何活動就取消；todo 仍有未完成項目時不通知（因為 B 會自動續作）。
-  - 模型呼叫 `question` / `ask_user_question` / `askuserquestion`：`Agent is asking a question`（問題含 permission / approve / allow 等字眼則改送 `Agent needs permission to continue`）；`session.permissions` 事件有 `ask` 項目也會通知。
+  - 模型呼叫 `question` / `ask_user_question` / `askuserquestion`：立即彈出 `OpenCode` · `Agent is asking a question`（問題含 permission / approve / allow 等字眼則改送 `Agent needs permission to continue`）。偵測方式同 omo 原版：插件自己的 `tool.execute.before` hook，所以 TUI 有沒有焦點都會發（host 內建的通知只在 TUI 失焦時才發系統通知，焦點在別的 session / 分頁時不會有任何提示）；子 session 不通知。權限詢問：收到 `permission.asked`，或 `session.permissions` 有 `ask` 項目時送 `Agent needs permission to continue`（同 session 5 秒內只送一次）。
   - 子 session（背景）的 shell / 執行結束：桌面通知，並在父 session 收到 `[background] <kind> <status> in session <id>`（`resume: false`，不喚醒父 session）。
   - 平台：Windows（PowerShell WinRT toast）、macOS（`osascript`）、Linux（`notify-send`）；同一 session 同一訊息 5 秒內只送一次（`.omo-v2/notify/` claim）。
-- **實現位置**：`src/notify.ts`：`attachNotifications(event, session, options)` 以 `ctx.event.subscribe({ signal })` 訂閱 `session.idle` / `session.created` / `session.permissions` / `session.tool.called` / `session.shell.ended` / `session.execution.*` 等；`createIdleNotificationScheduler`（延遲與取消）、`createNotificationHandler`（分派）、`sendDesktopNotification`（各平台指令）、`buildWindowsToastScript`。事件 payload 在 `data` 欄位（`eventData`，相容舊的 `properties`）。
+- **實現位置**：`src/notify.ts`：`attachNotifications(event, session, { tool, … })`（async）以 `ctx.event.subscribe({ signal })` 訂閱 `session.idle` / `session.created` / `permission.asked` / `session.permissions` / `session.tool.called`（只當活動標記；host 2.4.3 的事件 payload 沒有工具名稱）/ `session.shell.ended` / `session.execution.*` 等，並以 `ctx.tool.hook("execute.before")` 掛上 `createQuestionNotifier`（question 工具一被呼叫就立即通知）；`createIdleNotificationScheduler`（延遲與取消）、`createNotificationHandler`（分派）、`sendDesktopNotification`（各平台指令）、`buildWindowsToastScript`。事件 payload 在 `data` 欄位（`eventData`，相容舊的 `properties`）。
 
 ### D. skill 三工具
 
@@ -241,6 +241,7 @@ src/
   tools/todo.ts       B：自帶 TodoWrite（即 todowrite；清單存 .omo-v2/todos/）
   hooks/image.ts      A1：圖片縮放（sharp）
   hooks/truncate.ts   A2：輸出截斷
+  hooks/result-text.ts A1 / A2 / A7 / E1：工具結果文字讀寫（result.content 字串 / text part 陣列）
   hooks/bash-guard.ts A3：cat 防護
   hooks/webfetch.ts   A5：覆蓋 webfetch
   hooks/write-guard.ts A6：write 保護

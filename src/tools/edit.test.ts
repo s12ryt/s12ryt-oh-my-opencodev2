@@ -47,6 +47,8 @@ describe("makeEditTool", () => {
     const r = await tool.execute({ filePath: p, oldString: "gamma", newString: "GAMMA", replaceAll: false }, {} as never);
     expect(readFileSync(p, "utf8")).toBe("alpha\nbeta\nGAMMA\n");
     expect(JSON.stringify(r)).toContain("GAMMA");
+    expect(r.content).toContain("Edited");
+    expect("output" in r).toBe(false);
   });
   test("throws oldString not found and leaves the file untouched", async () => {
     const p = file();

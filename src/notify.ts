@@ -6,8 +6,8 @@
 // L61 lastNonEmptyLine / L64 collapseWhitespace / L67 buildReadyNotification
 // L77 defaultRun / L78 sendDesktopNotification
 // L93 createIdleNotificationScheduler
-// L155 eventData / L159 getSessionID / L163 createNotificationHandler
-// L202 formatBackgroundNotification / L205 createPendingNotifications / L219 attachNotifications
+// L155 eventData / L159 getSessionID / L163 createNotificationHandler（permission.asked / session.permissions ask → 5 秒內同 session 去重後立即通知；tool.called 只標記活動）
+// L204 createQuestionNotifier / L215 formatBackgroundNotification / L218 createPendingNotifications / L232 attachNotifications（async；question 通知掛 tool.execute.before）
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { claimOnce } from "./claim";
@@ -21,7 +21,7 @@ export const ACTIVITY_GRACE_MS = 100;
 const QUESTION_TOOLS = new Set(["question", "ask_user_question", "askuserquestion"]);
 export const DEDUPE_MS = 5000;
 const PERMISSION_HINT = /\b(permission|approve|approval|allow|deny|consent)\b/i;
-const ACTIVITY_EVENTS = new Set(["session.created", "session.inbox.enqueued", "session.execution.started", "session.step.started", "session.reasoning.started", "session.text.started", "session.tool.input.started", "tool.execute.before", "tool.execute.after"]);
+const ACTIVITY_EVENTS = new Set(["session.created", "session.inbox.enqueued", "session.execution.started", "session.step.started", "session.reasoning.started", "session.text.started", "session.tool.input.started", "session.tool.called"]);
 const BACKGROUND_STATUS: Record<string, string> = {
   "session.shell.ended": "succeeded",
   "session.execution.succeeded": "succeeded",
@@ -167,6 +167,13 @@ export function createNotificationHandler(o: {
   describe?: (sessionID: string) => Promise<Record<string, string>>;
 }) {
   const notifyNow = (sessionID: string, message: string) => o.send({ sessionID, title: TITLE, message });
+  const permissionAt = new Map<string, number>();
+  const notifyPermission = async (sessionID: string) => {
+    const now = Date.now();
+    if (now - (permissionAt.get(sessionID) ?? 0) < DEDUPE_MS) return;
+    permissionAt.set(sessionID, now);
+    await notifyNow(sessionID, PERMISSION_MESSAGE);
+  };
   return async (e: Event) => {
     const p = eventData(e);
     const id = getSessionID(p);
@@ -181,21 +188,27 @@ export function createNotificationHandler(o: {
       await o.scheduler.scheduleIdleNotification(id, ready);
       return;
     }
-    if (e.type === "session.permissions") {
-      const asks = (p.permissions ?? []).some((x: { effect?: string }) => x?.effect === "ask");
-      if (asks) await notifyNow(id, PERMISSION_MESSAGE);
+    if (e.type === "permission.asked") {
+      await notifyPermission(id);
       return;
     }
-    if (e.type === "session.tool.called") {
-      const tool = p.tool ?? p.name;
-      if (QUESTION_TOOLS.has(tool)) {
-        const q: string = p.input?.questions?.[0]?.question ?? p.args?.questions?.[0]?.question ?? "";
-        await notifyNow(id, PERMISSION_HINT.test(q) ? PERMISSION_MESSAGE : QUESTION_MESSAGE);
-      }
-      o.scheduler.markSessionActivity(id);
+    if (e.type === "session.permissions") {
+      const asks = (p.permissions ?? []).some((x: { effect?: string }) => x?.effect === "ask");
+      if (asks) await notifyPermission(id);
       return;
     }
     if (ACTIVITY_EVENTS.has(e.type)) o.scheduler.markSessionActivity(id);
+  };
+}
+
+export function createQuestionNotifier(o: { send: Send; shouldNotify?: (sessionID: string) => boolean }) {
+  return async (input: { tool?: unknown; sessionID?: unknown; input?: unknown }) => {
+    const tool = String(input.tool ?? "").toLowerCase();
+    const sessionID = typeof input.sessionID === "string" ? input.sessionID : "";
+    if (!QUESTION_TOOLS.has(tool) || !sessionID || (o.shouldNotify && !o.shouldNotify(sessionID))) return;
+    const args = (input.input ?? {}) as { questions?: Array<{ question?: unknown }> };
+    const q = typeof args.questions?.[0]?.question === "string" ? args.questions[0].question : "";
+    await o.send({ sessionID, title: TITLE, message: PERMISSION_HINT.test(q) ? PERMISSION_MESSAGE : QUESTION_MESSAGE });
   };
 }
 
@@ -216,11 +229,12 @@ export function createPendingNotifications() {
   };
 }
 
-export function attachNotifications(
+export async function attachNotifications(
   eventDomain: { subscribe(opts?: unknown): AsyncIterable<Event> },
   session: { synthetic(input: { sessionID: string; text: string; resume?: boolean }): Promise<unknown> },
   o: { run?: Run; platform?: string; delay?: number; grace?: number; signal?: AbortSignal; claimDir?: string;
-       hasPendingWork?: (sessionID: string) => Promise<boolean>; shouldNotify?: (sessionID: string) => boolean } = {},
+       hasPendingWork?: (sessionID: string) => Promise<boolean>; shouldNotify?: (sessionID: string) => boolean;
+       tool?: { hook(name: "execute.before", fn: (input: { tool?: unknown; sessionID?: unknown; input?: unknown }) => unknown): Promise<{ dispose(): void }> } } = {},
 ) {
   const controller = new AbortController();
   const platform = o.platform ?? detectPlatform();
@@ -232,6 +246,8 @@ export function attachNotifications(
   const handler = createNotificationHandler({ scheduler, send, shouldNotify: o.shouldNotify });
   const pending = createPendingNotifications();
   const parentOf = new Map<string, string>();
+  const notifyQuestion = createQuestionNotifier({ send, shouldNotify: (id) => !parentOf.has(id) && (!o.shouldNotify || o.shouldNotify(id)) });
+  const hookReg = o.tool ? await o.tool.hook("execute.before", notifyQuestion) : undefined;
   void (async () => {
     for await (const e of eventDomain.subscribe({ signal: o.signal ?? controller.signal })) {
       const p = eventData(e);
@@ -251,5 +267,5 @@ export function attachNotifications(
       }
     }
   })();
-  return () => controller.abort();
+  return () => { controller.abort(); hookReg?.dispose(); };
 }

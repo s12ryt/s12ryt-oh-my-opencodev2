@@ -142,10 +142,10 @@ describe("plugin entry", () => {
     writeFileSync(join(ctx.location.directory, ".omo-v2", "flags.json"), JSON.stringify({ inject: true, todoNudge: false }));
     await plugin.setup(ctx as never);
 
-    const read = { tool: "read", status: "completed", sessionID: "s1", input: { filePath: join(ctx.location.directory, "a.txt") }, result: { output: "body" } };
+    const read = { tool: "read", status: "completed", sessionID: "s1", input: { filePath: join(ctx.location.directory, "a.txt") }, result: { content: [{ type: "text", text: "body" }] } };
     await runToolHook("execute.after", read);
-    expect((read.result as { output: string }).output).toContain("[Project README:");
-    expect((read.result as { output: string }).output).toContain("root readme");
+    expect((read.result as { content: Array<{ text: string }> }).content[0].text).toContain("[Project README:");
+    expect((read.result as { content: Array<{ text: string }> }).content[0].text).toContain("root readme");
 
     await runToolHook("execute.after", {
       tool: "todowrite",

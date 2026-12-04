@@ -1,11 +1,12 @@
 // A2 toolOutputTruncator 測試
 // L7-L10  truncateOutput：短輸出不動、剛好等於上限不截斷
-// L11-L25 truncateOutput：行數超限截斷並存檔、bytes 超限截斷、無 saveDir 只附標記
+// L13-L51 truncateOutput：行數超限截斷並存檔、bytes 超限截斷、無 saveDir 只附標記 / L53-L68 attachTruncator：字串 / text part 陣列 content 皆截斷；error 不動
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { attachTruncator, truncateOutput } from "./truncate";
+import { resultText } from "./result-text";
 
 const dir = () => mkdtempSync(join(tmpdir(), "omo-trunc-"));
 
@@ -50,12 +51,16 @@ describe("truncateOutput", () => {
 });
 
 describe("attachTruncator", () => {
-  test("rewrites completed string output and skips errors", async () => {
+  test("rewrites completed text content (string or text parts) and skips errors", async () => {
     let fn: any;
     await attachTruncator({ hook: async (_n: string, f: any) => { fn = f; return { dispose() {} }; } }, { maxLines: 2, maxBytes: 1000 }, dir());
-    const ok: any = { status: "completed", result: { output: "1\n2\n3\n4" } };
+    const ok: any = { status: "completed", result: { content: [{ type: "text", text: "1\n2\n3\n4" }] } };
     await fn(ok);
-    expect(ok.result.output).toContain("truncated");
+    expect(resultText(ok.result)).toContain("truncated");
+    const str: any = { status: "completed", result: { content: "1\n2\n3\n4" } };
+    await fn(str);
+    expect(typeof str.result.content).toBe("string");
+    expect(str.result.content).toContain("truncated");
     const err: any = { status: "error", error: new Error("x") };
     await fn(err);
     expect(err.error.message).toBe("x");

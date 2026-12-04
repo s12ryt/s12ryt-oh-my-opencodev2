@@ -32,7 +32,8 @@ describe("isCrossOriginRedirect", () => {
 describe("makeWebfetchTool", () => {
   test("follows same-origin redirects", async () => {
     const r = await makeWebfetchTool().execute({ url: `${a.url}/same` });
-    expect(r.output).toBe("final");
+    expect(r.content).toBe("final");
+    expect("output" in r).toBe(false);
   });
   test("blocks cross-origin redirects", () => {
     expect(makeWebfetchTool().execute({ url: `${a.url}/cross` })).rejects.toThrow(/cross-origin redirect/);

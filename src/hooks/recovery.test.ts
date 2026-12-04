@@ -58,10 +58,10 @@ describe("attachRecovery", () => {
     await attachRecovery({ hook: async (n: string, f: any) => { fns[n] = f; return { dispose() {} }; } });
     const p = join(d, "data.json");
     writeFileSync(p, '{"a":1,}');
-    const result = { output: "wrote data.json" };
+    const result = { content: [{ type: "text", text: "wrote data.json" }] };
     await fns["execute.after"]({ tool: "write", status: "completed", input: { filePath: p }, result });
     expect(JSON.parse(readFileSync(p, "utf8"))).toEqual({ a: 1 });
-    expect(result.output).toContain("repaired");
+    expect(result.content).toEqual([{ type: "text", text: "wrote data.json\n[repaired invalid JSON: removed trailing commas / code fence]" }]);
   });
   test("warns on unbalanced comment in code", async () => {
     const d = dir();
@@ -69,8 +69,8 @@ describe("attachRecovery", () => {
     await attachRecovery({ hook: async (n: string, f: any) => { fns[n] = f; return { dispose() {} }; } });
     const p = join(d, "a.ts");
     writeFileSync(p, "/* open\nx\n");
-    const result = { output: "ok" };
+    const result = { content: "ok" };
     await fns["execute.after"]({ tool: "edit", status: "completed", input: { filePath: p }, result });
-    expect(result.output).toContain("unbalanced");
+    expect(result.content).toBe("ok\n[warning: unbalanced block comment in file]");
   });
 });

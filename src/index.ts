@@ -1,7 +1,7 @@
 // s12ryt-oh-my-opencodev2 入口（omo 功能的 V2 移植）
 // L32    plugin id 常數
-// L36-L110 setup：flags 持久化、skill 掃描、A2–A7 工具治理 hook、E1 read 注入（受 inject 開關）、B todo 續作（experimental.idle + synthetic，受 todoNudge 開關、idle 時讀自身 todo 儲存、claim 防多實例重複）、
-//                C 桌面通知（session.idle 延遲通知 + 子 session 背景任務 → 父 session synthetic；claim 防多實例重複）、F 相依套件更新檢查、狀態列（系統提示 context hook + rpc status）、
+// L36-L111 setup：flags 持久化、skill 掃描、A2–A7 工具治理 hook、E1 read 注入（受 inject 開關）、B todo 續作（experimental.idle + synthetic，受 todoNudge 開關、idle 時讀自身 todo 儲存、claim 防多實例重複）、
+//                C 桌面通知（session.idle 延遲通知 + 子 session 背景任務 → 父 session synthetic；question 工具呼叫 → execute.before hook 立即通知；claim 防多實例重複）、F 相依套件更新檢查、狀態列（系統提示 context hook + rpc status）、
 //                D context hook 刪除內建 skill 工具 + G milestone_artifact_search 改名 artifact_search、覆蓋 read/edit/webfetch、註冊 skill 三工具、host 未提供 todo 工具時自帶 TodoWrite（與 host 不同名，不喚醒內建 Todo 側欄）、/ralph-loop、/cancel-ralph（/tk:<feature> 改由 TUI 端處理，不送訊息給 agent）、
 //                R9 session.deleted 統一清理（continuation / todo 檔 / write-guard / inject 快取）、cleanup
 import { Plugin } from "@opencode/plugin";
@@ -48,7 +48,8 @@ export default Plugin.define({
     const reply = (sessionID: string, text: string, delivery: CommandInvocation["delivery"]) =>
       ctx.session.prompt({ sessionID, text, delivery: delivery as never }).then(() => undefined);
     const disposeWriteGuard = await attachWriteGuard(ctx.tool as never);
-    const disposeNotifications = attachNotifications(ctx.event as never, ctx.session as never, {
+    const disposeNotifications = await attachNotifications(ctx.event as never, ctx.session as never, {
+      tool: ctx.tool as never,
       hasPendingWork: async (sessionID) => {
         const s = continuation.get(sessionID);
         return !!s && getIncompleteCount(s.todos ?? []) > 0;

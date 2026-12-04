@@ -1,6 +1,6 @@
 // A1 read 行號前綴測試
 // L7-L11  numberLines：每行 `N: ` 前綴 / 空字串 / 末尾換行不編號
-// L14-L23 makeReadTool：name、讀檔回傳帶行號文字、檔案不存在拋錯
+// L23-L41 makeReadTool：name、讀檔回傳帶行號文字（content，不含 output / title）、檔案不存在拋錯
 
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
@@ -32,6 +32,8 @@ describe("makeReadTool", () => {
   test("returns file content with line numbers", async () => {
     const r = await makeReadTool().execute({ filePath: file() }, {} as never);
     expect(JSON.stringify(r)).toContain("1: hello\\n2: world");
+    expect(r.content).toMatch(/^1: hello/);
+    expect("output" in r).toBe(false);
   });
   test("throws for a missing file", async () => {
     await expect(makeReadTool().execute({ filePath: join(tmpdir(), `omo-missing-${Date.now()}`) }, {} as never)).rejects.toThrow();
