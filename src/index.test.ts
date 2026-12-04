@@ -1,7 +1,7 @@
 // 入口 smoke 測試
 // L11-L79 fakeCtx：假 ctx（location / tool.transform + tool.hook（editor.list 可注入 host 既有工具）/ command / session.prompt + session.hook + session.synthetic / event.subscribe 可推送 / rpc.register / plugin.list）
 // L81-L83 案例：plugin.id；L84-L133 案例：覆蓋 read/edit/webfetch、tool/session hook、事件訂閱 3 次、只註冊 /ralph-loop /cancel-ralph（/tk:<feature> 已移到 TUI）、idle 續作走 synthetic、R9 session.deleted 清理後可再次續作、cleanup 可執行
-// L135-L173 案例：E1 read 注入 README、E2 todoNudge off 不續作、系統提示狀態列、rpc status、context hook 刪 skill + 改名；L175-L194 案例：host 未提供 todowrite 才自帶、續作讀自身儲存、session.deleted 清 todo 檔
+// L135-L173 案例：E1 read 注入 README、E2 todoNudge off 不續作、系統提示狀態列、rpc status、context hook 刪 skill + 改名；L175-L194 案例：host 未提供 todo 工具（todowrite / TodoWrite）才自帶 TodoWrite、續作讀自身儲存、session.deleted 清 todo 檔
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -89,7 +89,7 @@ describe("plugin entry", () => {
     const cleanup = await plugin.setup(ctx as never);
     expect(subscribes.length).toBe(3);
     expect(removed).toEqual(["read", "edit", "webfetch"]);
-    expect(added).toEqual(["read", "edit", "webfetch", "skill_find", "skill_use", "skill_resource", "todowrite"]);
+    expect(added).toEqual(["read", "edit", "webfetch", "skill_find", "skill_use", "skill_resource", "TodoWrite"]);
     expect(Object.keys(hooks).sort()).toEqual(["execute.after", "execute.before"]);
     expect(Object.keys(sessionHooks).sort()).toEqual(["context", "experimental.idle"]);
     expect(sessionHooks.context.length).toBe(2);
@@ -99,7 +99,7 @@ describe("plugin entry", () => {
     await idle([]);
     expect(synth.length).toBe(0);
     await runToolHook("execute.after", {
-      tool: "todowrite",
+      tool: "TodoWrite",
       status: "completed",
       sessionID: "s1",
       input: { todos: [{ content: "write tests", status: "pending" }] },
@@ -172,11 +172,11 @@ describe("plugin entry", () => {
     expect((await rpcDefs[0].handlers.status()).text).toContain("todoNudge: off");
     expect(hooks["execute.after"]?.length).toBeGreaterThan(0);
   });
-  test("registers its own todowrite only when the host provides none, and continues from the stored list", async () => {
+  test("registers its own TodoWrite only when the host provides no todo tool, and continues from the stored list", async () => {
     const synth: unknown[] = [];
     const a = fakeCtx([], synth, []);
     await plugin.setup(a.ctx as never);
-    const todo = a.tools.find((t) => t.name === "todowrite")!;
+    const todo = a.tools.find((t) => t.name === "TodoWrite")!;
     await todo.execute({ todos: [{ content: "stored task", status: "pending" }] }, { sessionID: "ses_9" });
     const file = join(a.ctx.location.directory, ".omo-v2", "todos", "ses_9.json");
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual([{ content: "stored task", status: "pending" }]);
@@ -187,8 +187,10 @@ describe("plugin entry", () => {
     a.pushEvent({ type: "session.deleted", data: { sessionID: "ses_9" } });
     await new Promise((r) => setTimeout(r, 15));
     expect(existsSync(file)).toBe(false);
-    const b = fakeCtx([], [], [], [{ name: "bash" }, { name: "todowrite" }]);
-    await plugin.setup(b.ctx as never);
-    expect(b.added.filter((name) => name === "todowrite")).toEqual([]);
+    for (const existing of ["todowrite", "TodoWrite"]) {
+      const b = fakeCtx([], [], [], [{ name: "bash" }, { name: existing }]);
+      await plugin.setup(b.ctx as never);
+      expect(b.added.filter((name) => name === "TodoWrite")).toEqual([]);
+    }
   });
 });

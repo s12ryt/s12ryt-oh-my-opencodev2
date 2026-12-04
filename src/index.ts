@@ -2,7 +2,7 @@
 // L32    plugin id 常數
 // L36-L110 setup：flags 持久化、skill 掃描、A2–A7 工具治理 hook、E1 read 注入（受 inject 開關）、B todo 續作（experimental.idle + synthetic，受 todoNudge 開關、idle 時讀自身 todo 儲存、claim 防多實例重複）、
 //                C 桌面通知（session.idle 延遲通知 + 子 session 背景任務 → 父 session synthetic；claim 防多實例重複）、F 相依套件更新檢查、狀態列（系統提示 context hook + rpc status）、
-//                D context hook 刪除內建 skill 工具 + G milestone_artifact_search 改名 artifact_search、覆蓋 read/edit/webfetch、註冊 skill 三工具、host 未提供時自帶 todowrite、/ralph-loop、/cancel-ralph（/tk:<feature> 改由 TUI 端處理，不送訊息給 agent）、
+//                D context hook 刪除內建 skill 工具 + G milestone_artifact_search 改名 artifact_search、覆蓋 read/edit/webfetch、註冊 skill 三工具、host 未提供 todo 工具時自帶 TodoWrite（與 host 不同名，不喚醒內建 Todo 側欄）、/ralph-loop、/cancel-ralph（/tk:<feature> 改由 TUI 端處理，不送訊息給 agent）、
 //                R9 session.deleted 統一清理（continuation / todo 檔 / write-guard / inject 快取）、cleanup
 import { Plugin } from "@opencode/plugin";
 import { existsSync } from "node:fs";
@@ -92,8 +92,8 @@ export default Plugin.define({
         ed.remove("webfetch");
         ed.add(makeWebfetchTool() as never);
         for (const t of skillTools) ed.add(t as never);
-        // host 2.4.3 以實驗旗標 todo 控制 todowrite，預設不註冊；host 有提供時不重複註冊
-        if (!ed.list().some((t) => t.name === "todowrite")) ed.add(makeTodoTool(todosDir) as never);
+        // host 2.4.3 以實驗旗標 todo 控制 todowrite，預設不註冊；host 有提供（todowrite / TodoWrite）時不重複註冊
+        if (!ed.list().some((t) => t.name === "todowrite" || t.name === "TodoWrite")) ed.add(makeTodoTool(todosDir) as never);
       }),
       await ctx.command.transform((ed) => {
         for (const c of makeRalphCommands(continuation, reply)) ed.add(c);

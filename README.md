@@ -55,7 +55,7 @@ cd s12ryt-oh-my-opencodev2 && bun install
 
 安裝後以 `opencode plugin list` 確認出現 `s12ryt-oh-my-opencodev2`。更新：`opencode plugin update`（server 部分即時生效）；TUI 部分在 TUI 啟動時載入，更新後需重開 TUI。
 
-**選擇性設定**：想讓側欄順序為「Context → Limit → MCP → omo-v2 → Todo」，在 `opencode.json` 的 `plugin` 陣列加入 `"-opencode.sidebar.todo"`（關閉 host 內建 Todo 區塊；清單改由本插件顯示）。開頭的 `-` 是 OpenCode 的「停用內建插件」語法，需重開 TUI 生效。
+**選擇性設定**：本插件的待辦工具名為 `TodoWrite`，與 host 內建的 `todowrite` 不同名，所以側欄順序預設就是「Context → Limit → MCP → omo-v2 → Todo」，不需額外設定。只有在你自行開啟 host 旗標 `experimental.todo`（讓 host 的 `todowrite` 回來）時，才需要在 `plugin` 陣列加入 `"-opencode.sidebar.todo"` 關閉 host 內建 Todo 區塊（開頭的 `-` 是 OpenCode 的「停用內建插件」語法，需重開 TUI 生效）。
 
 ## 功能一覽
 
@@ -69,7 +69,7 @@ cd s12ryt-oh-my-opencodev2 && bun install
 | A5 | 覆蓋 `webfetch`（擋跨網域重新導向） | 自動 | `hooks/webfetch.ts` |
 | A6 | `write` 未讀既有檔保護 | 自動 | `hooks/write-guard.ts` |
 | A7 | 寫入復原（JSON 修復、註解警告、寬鬆 edit） | 自動 | `hooks/recovery.ts` |
-| B | todo 自動續作 | 自帶 `todowrite` 工具（host 2.4.3 預設不提供；host 有提供時不重複註冊）；側欄「Todo」清單；`/ralph-loop`、`/cancel-ralph`；受 `todoNudge` 開關 | `todo-continuation.ts`、`ralph-command.ts`、`tools/todo.ts`、`tui.ts` |
+| B | todo 自動續作 | 自帶 `TodoWrite` 工具（即 todowrite；host 2.4.3 預設不提供；host 有提供時不重複註冊）；側欄「Todo」清單；`/ralph-loop`、`/cancel-ralph`；受 `todoNudge` 開關 | `todo-continuation.ts`、`ralph-command.ts`、`tools/todo.ts`、`tui.ts` |
 | C | 桌面通知 | 自動 | `notify.ts` |
 | C + E | 狀態列 | 自動（系統提示）、RPC `s12ryt-omo-v2.status`、TUI 側欄 | `status.ts`、`tui.ts` |
 | D | skill 三工具 | 模型呼叫 `skill_find` / `skill_use` / `skill_resource` | `skill-tools.ts` |
@@ -87,7 +87,7 @@ cd s12ryt-oh-my-opencodev2 && bun install
   - /tk:inject、/tk:todoNudge：切換該功能，輸入一次切換一次（on → off → on）。切換由 TUI 端直接寫入 `flags.json`，**不會送訊息給 agent、不多佔一輪對話**，結果只以 toast 顯示（如 `inject: off`），側欄該列即時變色。
   - 沒有裸 `/tk` 指令：輸入 `/tk` 時，TUI 指令候選只會列出 `/tk:inject`、`/tk:todoNudge` 兩個。
   - TUI 側欄「omo-v2」區塊（排在內建 Context、Limit、MCP 區塊之後）：每個功能一列「• 名稱 on/off」，綠點 = on、灰點 = off；**點該列直接切換**，點標題折疊 / 展開；狀態每秒輪詢一次，所以 `/tk:<feature>` 改了也會跟著變。
-    host 的側欄插槽（`sidebar.content`）只有「最前（prepend）/ 最後（append）/ 之前 / 之後」四種定位，同一位置的多個貢獻依插件啟用順序排列；內建的 Context、Limit、MCP、Todo 區塊都是「最後」群組且先於外掛，所以外掛只能排在整個內容區的最前或最後，無法單獨插在內建 MCP 與內建 Todo 之間。要讓順序成為「MCP → omo-v2 → Todo」，請在 `opencode.json` 的 `plugin` 陣列加入 `"-opencode.sidebar.todo"` 關閉 host 內建 Todo 區塊，清單改由本插件顯示（見 B），就會接在 omo-v2 區塊下方。
+    host 的側欄插槽（`sidebar.content`）只有「最前（prepend）/ 最後（append）/ 之前 / 之後」四種定位，同一位置的多個貢獻依插件啟用順序排列；內建的 Context、Limit、MCP 區塊是「最後」群組且先於外掛，所以外掛只能排在整個內容區的最前或最後，無法單獨插在內建 MCP 與內建 Todo 之間。本插件的做法：待辦工具取名 `TodoWrite`（與 host 的 `todowrite` 不同名），host 內建 Todo 區塊只認 `todowrite` 的呼叫紀錄、因此不會出現，側欄順序即為「MCP → omo-v2 → Todo（本插件的清單）」，不需任何設定。
   - `/omo`（或命令面板搜「omo-v2: feature switches」）：選單列出每個功能與說明，Enter 切換並重新整理，Esc 關閉。
   - 尚未執行過任何切換時 `flags.json` 不存在，全部以預設 on 顯示。
 - **實現位置**：
@@ -144,15 +144,15 @@ cd s12ryt-oh-my-opencodev2 && bun install
 - **怎麼用**：自動。修復後會在工具輸出附加 `[repaired invalid JSON: removed trailing commas / code fence]` 或 `[warning: unbalanced block comment in file]`。
 - **實現位置**：`src/hooks/recovery.ts` 的 `attachRecovery(tool)`（`ctx.tool.hook("execute.after")`，只處理 `.json` 與 `.ts/.tsx/.js/.jsx/.css/.c/.cpp`）；純函式 `repairJson`、`unbalancedComment`、`relaxedEdit`（供 `tools/edit.ts` 使用）。
 
-### B. todo 自動續作（自帶 `todowrite`、`/ralph-loop`、`/cancel-ralph`）
+### B. todo 自動續作（自帶 `TodoWrite`、`/ralph-loop`、`/cancel-ralph`）
 
 - **用途**：session 閒置（模型停下來）但 todo 清單還有未完成項目時，自動送一段系統指示要模型繼續做，直到全部完成。omo 原版的 ralph loop 已棄用，這裡移植的是它現行的 `todo-continuation-enforcer`。
-- **自帶 `todowrite`**：OpenCode 2.4.3 把內建 `todowrite` 工具放在實驗旗標 `todo` 之後、預設不註冊，模型沒有待辦清單可用。本插件在 host 沒有提供時自帶同名工具（參數相同：`{ todos: [{ content, status }] }`）；想改用 host 版可在 `opencode.json` 設 `"experimental": { "todo": true }`，插件檢查到 host 已提供就不重複註冊。
+- **自帶 `TodoWrite`**：OpenCode 2.4.3 把內建 `todowrite` 工具放在實驗旗標 `todo` 之後、預設不註冊，模型沒有待辦清單可用。本插件在 host 沒有提供時自帶這個工具，參數相同（`{ todos: [{ content, status }] }`），名稱取 `TodoWrite`（大小寫不同即不同名）：host 內建的 Todo 側欄只認 `todowrite` 的呼叫紀錄，所以不會被插件喚醒、也不需手動關閉，清單改由本插件顯示在 omo-v2 區塊下方。想在提示詞裡指定時請寫 `TodoWrite`（模型多半也能把 `todowrite` 對應過來）。若自行在 `opencode.json` 設 `"experimental": { "todo": true }`，host 的 `todowrite` 會回來（插件檢查到 host 已提供就不重複註冊），此時 host 內建 Todo 區塊才會再出現，可用 `"-opencode.sidebar.todo"` 關閉。
 - **側欄 Todo 清單**：`src/tui.ts` 的 `todoSection` 讀取 `<專案>/.omo-v2/todos/<sessionID>.json`，每秒輪詢；外觀比照 host 內建 Todo 區塊：標題「Todo」、超過 2 條才可折疊（▼ / ▶）、折疊時顯示「 (N remaining)」、`[ ]` pending、`[•]` in_progress（警告色）、`[✓]` completed、`[-]` cancelled（faint 色）；沒有 todo 時不顯示。
-- **怎麼用**：預設啟用（可用 `/tk:todoNudge` 關閉）。模型呼叫 `todowrite` 即建立 / 更新本 session 的清單（每次送出完整清單；`status` 為 `pending` / `in_progress` / `completed` / `cancelled`），側欄「Todo」清單會顯示（本插件的清單，接在 omo-v2 區塊下方；host 內建 Todo 區塊可用 `"-opencode.sidebar.todo"` 關閉，見「E. 功能開關」）。`/cancel-ralph` 停止本 session 的自動續作；`/ralph-loop` 重新啟動。停止狀態以 session 為單位，session 結束即恢復。
+- **怎麼用**：預設啟用（可用 `/tk:todoNudge` 關閉）。模型呼叫 `TodoWrite` 即建立 / 更新本 session 的清單（每次送出完整清單；`status` 為 `pending` / `in_progress` / `completed` / `cancelled`），側欄「Todo」清單會顯示（本插件的清單，接在 omo-v2 區塊下方）。`/cancel-ralph` 停止本 session 的自動續作；`/ralph-loop` 重新啟動。停止狀態以 session 為單位，session 結束即恢復。
 - **實現位置**：`src/todo-continuation.ts`
-  - `attachTodoContinuation(session, tool, state, nudge, options)`：`ctx.session.hook("experimental.idle")`（先經 `options.todos` 讀取插件自身儲存的清單；背景工作仍在執行時不續作）＋ `ctx.tool.hook("execute.after")` 追蹤 `todowrite` 的清單（host 或插件提供的版本皆適用；V2 沒有 todo API）。
-  - `src/tools/todo.ts` `makeTodoTool(dir)`：插件自帶的 `todowrite`，`execute` 把清單寫入 `<專案>/.omo-v2/todos/<sessionID>.json`，結果比照 host（`Todos updated: 1/3 completed, …`／`Todos cleared`、`metadata.todos`）；`src/index.ts` 在 `tool.transform` 內以 `ed.list()` 檢查，host 已提供 `todowrite` 時不重複註冊。
+  - `attachTodoContinuation(session, tool, state, nudge, options)`：`ctx.session.hook("experimental.idle")`（先經 `options.todos` 讀取插件自身儲存的清單；背景工作仍在執行時不續作）＋ `ctx.tool.hook("execute.after")` 追蹤 `todowrite` / `TodoWrite` 的清單（host 或插件提供的版本皆適用；V2 沒有 todo API）。
+  - `src/tools/todo.ts` `makeTodoTool(dir)`：插件自帶的 `TodoWrite`，`execute` 把清單寫入 `<專案>/.omo-v2/todos/<sessionID>.json`，結果比照 host（`Todos updated: 1/3 completed, …`／`Todos cleared`、`metadata.todos`）；`src/index.ts` 在 `tool.transform` 內以 `ed.list()` 檢查，host 已提供 `todowrite` 或 `TodoWrite` 時不重複註冊。
   - `decide(state, now, backgroundCount)` 決定是否續作：已停止 / 全部完成 / 無 todo → 跳過；冷卻 5 秒（失敗每次加倍，最多 2⁵）；同一清單連續 3 次未變化（停滯）或連續失敗 5 次 → 停止（5 分鐘後重置）。
   - 續作訊息 `buildContinuationPrompt`：`[SYSTEM DIRECTIVE: S12RYT-OH-MY-OPENCODEV2 - TODO CONTINUATION]` + 進度 `[Status: done/total completed, N remaining]` + `Remaining tasks:` 清單，以 `ctx.session.synthetic` 送入同一 session。
   - 多個插件實例（多個 location runtime）共用 `.omo-v2/continuation/` 的 claim 檔（`src/claim.ts`），同一次閒置只續作一次。
@@ -216,7 +216,7 @@ cd s12ryt-oh-my-opencodev2 && bun install
 | `images/` | 縮圖快取 | A1 | A1 |
 | `notify/` | 通知去重 claim（5 秒） | C | C |
 | `continuation/` | 自動續作去重 claim（冷卻期內） | B | B |
-| `todos/` | 每 session 的 todo 清單（`<sessionID>.json`） | B（續作判斷、通知前的未完成檢查） | B（插件自帶的 `todowrite`；`session.deleted` 時刪除） |
+| `todos/` | 每 session 的 todo 清單（`<sessionID>.json`） | B（續作判斷、通知前的未完成檢查） | B（插件自帶的 `TodoWrite`；`session.deleted` 時刪除） |
 
 ## 專案結構
 
@@ -238,7 +238,7 @@ src/
   claim.ts            檔案 claim（多實例去重）
   tools/read.ts       A1：覆蓋 read
   tools/edit.ts       A1：覆蓋 edit
-  tools/todo.ts       B：自帶 todowrite（清單存 .omo-v2/todos/）
+  tools/todo.ts       B：自帶 TodoWrite（即 todowrite；清單存 .omo-v2/todos/）
   hooks/image.ts      A1：圖片縮放（sharp）
   hooks/truncate.ts   A2：輸出截斷
   hooks/bash-guard.ts A3：cat 防護

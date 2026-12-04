@@ -1,9 +1,9 @@
-// tools/todo.ts — 插件自帶 todowrite（host 2.4.3 把 todowrite 列為實驗旗標 todo，預設不註冊）
+// tools/todo.ts — 插件自帶 TodoWrite（host 2.4.3 把 todowrite 列為實驗旗標 todo，預設不註冊；取名 TodoWrite 是為了與 host 不同名：host 內建 Todo 側欄只認 name === "todowrite" 的呼叫紀錄，不會被插件喚醒）
 // 功能索引：
 //   L11  TODO_STATUSES；L13 normalizeTodos：清洗清單（丟掉無字串 content 的項目、未知 status → pending）
 //   L22-L45 todoFile / saveTodos / loadTodos / removeTodos：以 session 為單位存 <專案>/.omo-v2/todos/<sessionID>.json
 //   L47-L56 summarizeTodos：結果文字（比照 host：「Todos updated: 1/3 completed, …」/「Todos cleared」）
-//   L58-L82 makeTodoTool(dir)：todowrite 工具（input { todos: [{ content, status }] }）
+//   L58-L82 makeTodoTool(dir)：TodoWrite 工具（即 todowrite）（input { todos: [{ content, status }] }）
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Todo } from "../todo-continuation";
@@ -57,9 +57,9 @@ export function summarizeTodos(todos: Todo[]): string {
 
 export function makeTodoTool(dir: string) {
   return {
-    name: "todowrite",
+    name: "TodoWrite",
     description:
-      "Update the todo list of this session. Always send the complete list; each item has a content and a status (pending, in_progress, completed, cancelled). Use it for multi-step work and skip it for single-step tasks.",
+      "Update the todo list of this session (the todowrite tool). Always send the complete list; each item has a content and a status (pending, in_progress, completed, cancelled). Use it for multi-step work and skip it for single-step tasks.",
     input: {
       type: "object",
       properties: {
@@ -76,7 +76,7 @@ export function makeTodoTool(dir: string) {
     },
     async execute(input: { todos?: unknown }, context: { sessionID: string }) {
       const todos = saveTodos(dir, context.sessionID, input.todos);
-      return { title: "todowrite", output: summarizeTodos(todos), metadata: { todos } };
+      return { title: "TodoWrite", output: summarizeTodos(todos), metadata: { todos } };
     },
   };
 }

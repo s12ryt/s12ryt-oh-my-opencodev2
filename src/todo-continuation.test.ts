@@ -1,7 +1,7 @@
 // todo-continuation（omo todo-continuation-enforcer 精簡版）測試
 // L18 TODOS / L24 fakeHooks / L30-L88 純函式：getIncompleteCount / buildContinuationPrompt / decide（停止、無 todo、背景、冷卻、停滯、連續失敗）
 // L90-L100 createContinuationState：start / stop / isStopped
-// L102-L172 attachTodoContinuation：idle → nudge、背景工作不催、停止不催、失敗計數、todowrite 追蹤、idle 時讀自身儲存清單
+// L102-L172 attachTodoContinuation：idle → nudge、背景工作不催、停止不催、失敗計數、todowrite / TodoWrite 追蹤、idle 時讀自身儲存清單
 
 import { describe, expect, test } from "bun:test";
 import {
@@ -114,7 +114,7 @@ describe("attachTodoContinuation", () => {
   test("idle with incomplete todos nudges with the continuation prompt", async () => {
     const h = setup();
     await h.attach();
-    h.tool.fns["execute.after"]({ tool: "todowrite", status: "completed", sessionID: "s", input: { todos: TODOS } });
+    h.tool.fns["execute.after"]({ tool: "TodoWrite", status: "completed", sessionID: "s", input: { todos: TODOS } });
     await h.session.fns["experimental.idle"]({ sessionID: "s", background: [] });
     expect(h.nudges.length).toBe(1);
     expect(h.nudges[0][0]).toBe("s");
@@ -134,6 +134,7 @@ describe("attachTodoContinuation", () => {
     const h = setup();
     await h.attach();
     h.tool.fns["execute.after"]({ tool: "edit", status: "completed", sessionID: "s", input: { todos: TODOS } });
+    h.tool.fns["execute.after"]({ tool: "TodoWrite", status: "error", sessionID: "s", input: { todos: TODOS } });
     h.tool.fns["execute.after"]({ tool: "todowrite", status: "error", sessionID: "s", input: { todos: TODOS } });
     await h.session.fns["experimental.idle"]({ sessionID: "s", background: [] });
     expect(h.nudges.length).toBe(0);
