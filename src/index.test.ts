@@ -1,7 +1,7 @@
 // 入口 smoke 測試
 // L11-L79 fakeCtx：假 ctx（location / tool.transform + tool.hook（editor.list 可注入 host 既有工具）/ command / session.prompt + session.hook + session.synthetic / event.subscribe 可推送 / rpc.register / plugin.list）
-// L81-L83 案例：plugin.id；L84-L133 案例：覆蓋 read/edit/webfetch、tool/session hook、事件訂閱 5 次、註冊 /stop-continuation /ralph-loop /cancel-ralph（/tk:<feature> 已移到 TUI）、idle 續作走 synthetic、R9 session.deleted 清理後可再次續作、cleanup 可執行；L135-L164 案例：ralph loop（/ralph-loop 啟動、idle 注入續作、/cancel-ralph 清除、完成 promise 結束）
-// L165-L204 案例：E1 read 注入 README、E2 todoNudge off 不續作、系統提示狀態列、rpc status、context hook 刪 skill + 改名；L205-L225 案例：host 未提供 todo 工具（todowrite / TodoWrite）才自帶 TodoWrite、續作讀自身儲存、session.deleted 清 todo 檔
+// L81-L83 案例：plugin.id；L84-L137 案例：覆蓋 read/edit/webfetch、tool/session hook、事件訂閱 5 次、註冊 /stop-continuation /ralph-loop /cancel-ralph（/tk:<feature> 已移到 TUI）、idle 續作以 user prompt 注入（帶 omo_internal_initiator metadata）、R9 session.deleted 清理後可再次續作、cleanup；L139-L170 案例：ralph loop（/ralph-loop 啟動、idle 續作注入帶內部 metadata、/cancel-ralph 清除、完成 promise 結束）
+// L171-L210 案例：E1 read 注入 README、E2 todoNudge off 不續作、系統提示狀態列、rpc status、context hook 刪 skill + 改名；L211-L232 案例：host 未提供 todo 工具（todowrite / TodoWrite）才自帶 TodoWrite、續作讀自身儲存並以 user prompt 注入、session.deleted 清 todo 檔
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -81,7 +81,7 @@ describe("plugin entry", () => {
   test("exports the plugin id", () => {
     expect(plugin.id).toBe("s12ryt-oh-my-opencodev2");
   });
-  test("overrides read/edit/webfetch, registers hooks and commands, continues on idle via synthetic, cleanup runs", async () => {
+  test("overrides read/edit/webfetch, registers hooks and commands, continues on idle via a user prompt, cleanup runs", async () => {
     const calls: unknown[] = [];
     const synth: unknown[] = [];
     const rpcDefs: unknown[] = [];
@@ -97,7 +97,7 @@ describe("plugin entry", () => {
 
     const idle = (background: unknown[]) => runSessionHook("experimental.idle", { sessionID: "s1", background });
     await idle([]);
-    expect(synth.length).toBe(0);
+    expect(calls.length).toBe(0);
     await runToolHook("execute.after", {
       tool: "TodoWrite",
       status: "completed",
@@ -105,17 +105,21 @@ describe("plugin entry", () => {
       input: { todos: [{ content: "write tests", status: "pending" }] },
     });
     await idle([{ kind: "shell", sessionID: "s1", shellID: "sh", command: "x" }]);
-    expect(synth.length).toBe(0);
+    expect(calls.length).toBe(0);
     await idle([]);
-    expect(synth.length).toBe(1);
-    const nudge = synth[0] as { sessionID: string; text: string };
+    expect(synth.length).toBe(0);
+    expect(calls.length).toBe(1);
+    const nudge = calls[0] as { sessionID: string; text: string; metadata?: unknown };
     expect(nudge.sessionID).toBe("s1");
     expect(nudge.text).toContain("TODO CONTINUATION");
     expect(nudge.text).toContain("[pending] write tests");
+    expect(nudge.text.includes("<!--")).toBe(false);
+    expect(nudge.metadata).toEqual({ omo_internal_initiator: true });
     await cmds[0].execute({ sessionID: "s1", prompt: "/stop-continuation", delivery: { kind: "inbox" } });
-    expect(calls.length).toBe(1);
-    expect((calls[0] as { text: string }).text).toContain("Stop all continuation mechanisms");
-    expect(synth.length).toBe(1);
+    expect(calls.length).toBe(2);
+    const stop = calls[1] as { text: string; metadata?: unknown };
+    expect(stop.text).toContain("Stop all continuation mechanisms");
+    expect(stop.metadata).toBeUndefined();
 
     pushEvent({ type: "session.deleted", data: { sessionID: "s1" } });
     await new Promise((r) => setTimeout(r, 15));
@@ -126,7 +130,7 @@ describe("plugin entry", () => {
       input: { todos: [{ content: "again", status: "pending" }] },
     });
     await idle([]);
-    expect(synth.length).toBe(2);
+    expect(calls.length).toBe(3);
 
     expect(typeof cleanup).toBe("function");
     await (cleanup as () => Promise<void>)();
@@ -147,6 +151,8 @@ describe("plugin entry", () => {
     await idle();
     expect(calls.length).toBe(2);
     expect(lastPrompt()).toContain("[SYSTEM DIRECTIVE: OH-MY-OPENCODE - RALPH LOOP 2/2]");
+    expect((calls[0] as { metadata?: unknown }).metadata).toBeUndefined();
+    expect((calls[1] as { metadata?: unknown }).metadata).toEqual({ omo_internal_initiator: true });
 
     await command(2, "/cancel-ralph");
     expect(existsSync(stateFile)).toBe(false);
@@ -203,17 +209,18 @@ describe("plugin entry", () => {
     expect(hooks["execute.after"]?.length).toBeGreaterThan(0);
   });
   test("registers its own TodoWrite only when the host provides no todo tool, and continues from the stored list", async () => {
-    const synth: unknown[] = [];
-    const a = fakeCtx([], synth, []);
+    const prompts: unknown[] = [];
+    const a = fakeCtx(prompts, [], []);
     await createPlugin({ sleep: async () => {} }).setup(a.ctx as never);
     const todo = a.tools.find((t) => t.name === "TodoWrite")!;
     await todo.execute({ todos: [{ content: "stored task", status: "pending" }] }, { sessionID: "ses_9" });
     const file = join(a.ctx.location.directory, ".omo-v2", "todos", "v2-c2VzXzk.json");
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual([{ content: "stored task", status: "pending" }]);
     await a.runSessionHook("experimental.idle", { sessionID: "ses_9", background: [] });
-    expect(synth.length).toBe(1);
-    expect((synth[0] as { sessionID: string; text: string }).sessionID).toBe("ses_9");
-    expect((synth[0] as { text: string }).text).toContain("[pending] stored task");
+    expect(prompts.length).toBe(1);
+    expect((prompts[0] as { sessionID: string; text: string }).sessionID).toBe("ses_9");
+    expect((prompts[0] as { text: string }).text).toContain("[pending] stored task");
+    expect((prompts[0] as { metadata?: unknown }).metadata).toEqual({ omo_internal_initiator: true });
     a.pushEvent({ type: "session.deleted", data: { sessionID: "ses_9" } });
     await new Promise((r) => setTimeout(r, 15));
     expect(existsSync(file)).toBe(false);

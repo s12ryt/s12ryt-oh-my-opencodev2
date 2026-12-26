@@ -1,14 +1,8 @@
 // todo 自動續作：todo / prompt / detect / progress 的單元測試（對齊 omo 5.1.30 todo-continuation-enforcer）
-// 索引：L16-L22 共用 fixture / L24-L38 todo helpers / L39-L56 continuation prompt / L57-L75 error detectors / L76-L163 continuation progress
+// 索引：L10-L16 共用 fixture / L18-L32 todo helpers / L33-L50 continuation prompt / L51-L69 error detectors / L70-L157 continuation progress
 import { describe, expect, test } from "bun:test";
 import { getIncompleteCount, getTodoSnapshot, hasIncompleteTodos, type Todo } from "./todo";
-import {
-  buildContinuationPrompt,
-  CONTINUATION_PROMPT,
-  INTERNAL_INITIATOR_MARKER,
-  isInternalSystemDirective,
-  withInternalMarker,
-} from "./prompt";
+import { buildContinuationPrompt, CONTINUATION_PROMPT, INTERNAL_PROMPT_METADATA, isInternalInjection } from "./prompt";
 import { isTokenLimitError, isUnrecoverableRequestError } from "./detect";
 import { resetContinuationProgress, trackContinuationProgress } from "./progress";
 import { createSessionState } from "./state";
@@ -45,12 +39,12 @@ describe("continuation prompt", () => {
     );
   });
 
-  test("marks injected text with the internal initiator marker", () => {
-    expect(INTERNAL_INITIATOR_MARKER).toBe("<!-- OMO_INTERNAL_INITIATOR -->");
-    expect(withInternalMarker("go")).toBe("go\n<!-- OMO_INTERNAL_INITIATOR -->");
-    expect(isInternalSystemDirective("[SYSTEM DIRECTIVE: OH-MY-OPENCODE - TODO CONTINUATION]\n…")).toBe(true);
-    expect(isInternalSystemDirective("  ultrawork [SYSTEM DIRECTIVE: OH-MY-OPENCODE - RALPH LOOP 2/10]\n…")).toBe(true);
-    expect(isInternalSystemDirective("please continue")).toBe(false);
+  test("flags its own injected prompts through metadata instead of a text marker", () => {
+    expect(INTERNAL_PROMPT_METADATA).toEqual({ omo_internal_initiator: true });
+    expect(buildContinuationPrompt(todos).includes("<!--")).toBe(false);
+    expect(isInternalInjection({ text: "go", metadata: { omo_internal_initiator: true } })).toBe(true);
+    expect(isInternalInjection({ text: "[SYSTEM DIRECTIVE: OH-MY-OPENCODE - TODO CONTINUATION]" })).toBe(false);
+    expect(isInternalInjection(undefined)).toBe(false);
   });
 });
 

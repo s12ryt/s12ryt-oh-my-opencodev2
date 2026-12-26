@@ -1,10 +1,10 @@
 // s12ryt-oh-my-opencodev2 入口（omo 功能的 V2 移植）
-// L38 plugin id 常數
-// L40-L133 createPlugin(options)：可注入 sleep 供測試；L135 匯出預設 plugin
-// L43-L55 setup：資料目錄與 flags 持久化、續作狀態、skill 掃描；L56-L57 reply（指令回覆）；L58-L95 各機制接線：A 寫入保護、C 桌面通知（hasPendingWork = 有未完成 todo）、
-//                ralph loop（狀態檔 + idle / 事件 + toast 佇列）、B todo 續作（experimental.idle + 2 秒倒數 + synthetic，受 todoNudge 開關；狀態機見 src/continuation/）、F 相依套件更新檢查、E1 read 注入、R9 session.deleted 統一清理、
-// L96-L121 註冊：A2–A7 工具治理 hook、狀態列、D context hook 刪除內建 skill 工具 + G milestone_artifact_search 改名 artifact_search、rpc status、覆蓋 read/edit/webfetch、註冊 skill 三工具、
-//                host 未提供 todo 工具時自帶 TodoWrite（與 host 不同名，不喚醒內建 Todo 側欄）、內建指令 /stop-continuation /ralph-loop /cancel-ralph；L122-L130 cleanup
+// L39 plugin id 常數
+// L41-L136 createPlugin(options)：可注入 sleep 供測試；L138 匯出預設 plugin
+// L44-L56 setup：資料目錄與 flags 持久化、續作狀態、skill 掃描；L57-L58 reply（指令回覆）與 L59-L60 inject（外掛自己的提示，帶 INTERNAL_PROMPT_METADATA）；L61-L98 各機制接線：A 寫入保護、C 桌面通知（hasPendingWork = 有未完成 todo）、
+//                ralph loop（狀態檔 + idle / 事件 + toast 佇列）、B todo 續作（experimental.idle + 2 秒倒數 + user prompt，受 todoNudge 開關；狀態機見 src/continuation/）、F 相依套件更新檢查、E1 read 注入、R9 session.deleted 統一清理、
+// L99-L124 註冊：A2–A7 工具治理 hook、狀態列、D context hook 刪除內建 skill 工具 + G milestone_artifact_search 改名 artifact_search、rpc status、覆蓋 read/edit/webfetch、註冊 skill 三工具、
+//                host 未提供 todo 工具時自帶 TodoWrite（與 host 不同名，不喚醒內建 Todo 側欄）、內建指令 /stop-continuation /ralph-loop /cancel-ralph；L125-L133 cleanup
 import { Plugin } from "@opencode/plugin";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { attachTodoContinuation } from "./continuation/attach";
 import type { Sleep } from "./continuation/countdown";
+import { INTERNAL_PROMPT_METADATA } from "./continuation/prompt";
 import { createContinuationStates } from "./continuation/state";
 import { createFlagStore } from "./flags";
 import { cancelToasts, countdownToasts, queueToasts } from "./toast-queue";
@@ -55,6 +56,8 @@ export function createPlugin(options: { sleep?: Sleep } = {}) {
       const skillTools = makeSkillTools(skills, (sessionID, text) => ctx.session.synthetic({ sessionID, text }));
       const reply = (sessionID: string, text: string, delivery: CommandInvocation["delivery"]) =>
         ctx.session.prompt({ sessionID, text, delivery: delivery as never }).then(() => undefined);
+      const inject = (sessionID: string, text: string) =>
+        ctx.session.prompt({ sessionID, text, metadata: INTERNAL_PROMPT_METADATA }).then(() => undefined);
       const disposeWriteGuard = await attachWriteGuard(ctx.tool as never);
       const disposeNotifications = await attachNotifications(ctx.event as never, ctx.session as never, {
         tool: ctx.tool as never,
@@ -62,7 +65,7 @@ export function createPlugin(options: { sleep?: Sleep } = {}) {
       });
       const ralph = createRalphLoop({
         file: join(dataDir, "ralph-loop.local.md"),
-        inject: (sessionID, text) => ctx.session.prompt({ sessionID, text }).then(() => undefined),
+        inject,
         createSession: async (parentID, title) => (await ctx.session.create({ parentID, title })).id,
         toast: (t) => void queueToasts(toastsFile, [{ ...t, id: randomUUID(), at: Date.now(), ttlMs: 2500 }], Date.now()),
       });
@@ -74,7 +77,7 @@ export function createPlugin(options: { sleep?: Sleep } = {}) {
         states: continuation,
         loadTodos: async (id) =>
           store.get("todoNudge") ? ((await loadTodos(todosDir, id)) ?? continuation.get(id).todos) : undefined,
-        inject: (sessionID, text) => ctx.session.synthetic({ sessionID, text }).then(() => undefined),
+        inject,
         sleep: options.sleep,
         toasts: {
           countdown: (sessionID, startedAt, incompleteCount) => void queueToasts(toastsFile, countdownToasts(sessionID, startedAt, incompleteCount), Date.now()),

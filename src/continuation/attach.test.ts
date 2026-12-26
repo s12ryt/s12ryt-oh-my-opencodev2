@@ -1,5 +1,5 @@
 // todo 自動續作：countdown 與 attach 接線（idle hook / session 事件 / 工具 hook）的單元測試
-// 索引：L9-L11 Hook 型別 / L12-L37 fakeEvent / L39-L41 tick / L43-L87 harness / L89-L112 countdown / L113-L218 todo continuation attach（注入、背景工作、取消、toast 撤回、question 追蹤、session 事件、todowrite 同步、dispose）
+// 索引：L9-L11 Hook 型別 / L12-L37 fakeEvent / L39-L41 tick / L43-L87 harness / L89-L112 countdown / L113-L247 todo continuation attach（注入不含文字標記、自己的注入不暫停、背景工作、取消、toast 撤回、question 追蹤、session 事件、todowrite 同步、dispose）
 import { describe, expect, test } from "bun:test";
 import { createCountdown, defaultSleep, runCountdown } from "./countdown";
 import { attachTodoContinuation, type ContinuationEvent } from "./attach";
@@ -121,7 +121,8 @@ describe("todo continuation attach", () => {
     await running;
     expect(h.injected).toHaveLength(1);
     expect(h.injected[0].text.startsWith("[SYSTEM DIRECTIVE: OH-MY-OPENCODE - TODO CONTINUATION]")).toBe(true);
-    expect(h.injected[0].text.endsWith("<!-- OMO_INTERNAL_INITIATOR -->")).toBe(true);
+    expect(h.injected[0].text.endsWith("- [in_progress] a")).toBe(true);
+    expect(h.injected[0].text.includes("<!--")).toBe(false);
     expect(h.states.get("s1").awaitingPostInjectionProgressCheck).toBe(true);
   });
 
@@ -144,6 +145,33 @@ describe("todo continuation attach", () => {
     await running;
     expect(h.injected).toHaveLength(0);
     expect(h.states.get("s1").inFlight).toBe(false);
+  });
+
+  test("ignores its own injected prompt while a genuine user message still pauses", async () => {
+    const h = await harness();
+    const running = h.idle()();
+    await tick();
+    for (const release of h.releases) release();
+    await running;
+    h.push({ type: "session.inbox.enqueued", data: { sessionID: "s1", item: { type: "user", payload: { text: h.injected[0].text, metadata: { omo_internal_initiator: true } } } } });
+    await tick();
+    expect(h.states.get("s1").continuationBlockReason).toBeUndefined();
+    expect(h.states.get("s1").awaitingPostInjectionProgressCheck).toBe(true);
+    h.push({ type: "session.inbox.enqueued", data: { sessionID: "s1", item: { type: "user", payload: { text: "actually change X first" } } } });
+    await tick();
+    expect(h.states.get("s1").continuationBlockReason).toBe("user-interruption");
+  });
+
+  test("cancels the countdown when its own injection arrives while counting down", async () => {
+    const h = await harness();
+    const running = h.idle()();
+    await tick();
+    h.push({ type: "session.inbox.enqueued", data: { sessionID: "s1", item: { type: "user", payload: { text: "[SYSTEM DIRECTIVE: OH-MY-OPENCODE - RALPH LOOP 2/5]", metadata: { omo_internal_initiator: true } } } } });
+    await tick();
+    expect(h.cancelled).toEqual(["s1"]);
+    await running;
+    expect(h.injected).toHaveLength(0);
+    expect(h.states.get("s1").continuationBlockReason).toBeUndefined();
   });
 
   test("retracts the queued countdown toasts whenever the countdown is cancelled", async () => {

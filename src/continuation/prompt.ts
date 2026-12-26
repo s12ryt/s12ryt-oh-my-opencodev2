@@ -1,5 +1,5 @@
 // prompt.ts — todo 續作提示（原版文字逐字）
-// 索引：L6-L15 CONTINUATION_PROMPT / L16-L20 buildContinuationPrompt / L22-L24 INTERNAL_INITIATOR_MARKER / L25-L29 withInternalMarker / L30-L32 isInternalSystemDirective
+// 索引：L6-L15 CONTINUATION_PROMPT / L16-L20 buildContinuationPrompt / L22-L23 INTERNAL_PROMPT_METADATA / L25-L29 isInternalInjection
 
 import type { Todo } from "./todo";
 
@@ -19,14 +19,11 @@ export function buildContinuationPrompt(todos: Todo[]): string {
   return `${CONTINUATION_PROMPT}\n\n[Status: ${todos.length - open.length}/${todos.length} completed, ${open.length} remaining]\n\nRemaining tasks:\n${list}`;
 }
 
-export const INTERNAL_INITIATOR_MARKER = "<!-- OMO_INTERNAL_INITIATOR -->";
+/** 外掛自己注入的提示所帶的 metadata：V2 的續作提示以 user 訊息送出（原版是內部 text part），靠它與真人輸入區分。 */
+export const INTERNAL_PROMPT_METADATA = { omo_internal_initiator: true } as const;
 
-/** 原版 text part 的結尾標記。 */
-export function withInternalMarker(text: string): string {
-  return `${text}\n${INTERNAL_INITIATOR_MARKER}`;
-}
-
-/** 原版 isSystemDirective：允許前導 ultrawork / ulw 關鍵字。 */
-export function isInternalSystemDirective(text: string): boolean {
-  return text.replace(/^\s*(?:ultrawork|ulw)\s+/i, "").trimStart().startsWith("[SYSTEM DIRECTIVE: OH-MY-OPENCODE");
+/** 原版以 synthetic 旗標或文字標記辨認內部訊息；V2 的 user 訊息在 TUI 以純文字顯示，改看 metadata。 */
+export function isInternalInjection(payload: unknown): boolean {
+  const metadata = (payload as { metadata?: { omo_internal_initiator?: unknown } } | null | undefined)?.metadata;
+  return metadata?.omo_internal_initiator === true;
 }

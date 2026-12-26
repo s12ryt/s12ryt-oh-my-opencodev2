@@ -1,12 +1,12 @@
 // attach.ts — 續作接線：experimental.idle hook、session 事件與工具 hook（原版 handler 的 V2 對應）
-// 索引：L13 HookTarget / L14-L17 Toasts / L18-L21 ContinuationEvent / L23-L35 AttachOptions / L36-L57 injectContinuation / L59-L177 attachTodoContinuation（idle hook、工具 hook、session 事件、dispose）
+// 索引：L13 HookTarget / L14-L17 Toasts / L18-L21 ContinuationEvent / L23-L35 AttachOptions / L36-L57 injectContinuation / L59-L179 attachTodoContinuation（idle hook、工具 hook、session 事件、dispose）
 
 import { QUESTION_TOOL_NAMES } from "./constants";
 import { createCountdown, defaultSleep, runCountdown, type Sleep } from "./countdown";
 import { onAssistantActivity, onInterrupted, onSessionFailed, recordInjected, recordInjectionFailure } from "./events";
 import { evaluateIdle } from "./idle";
 import { onUserMessage } from "./lifecycle";
-import { buildContinuationPrompt, isInternalSystemDirective, withInternalMarker } from "./prompt";
+import { buildContinuationPrompt, isInternalInjection } from "./prompt";
 import { acknowledgeCompactionGuard, armCompactionGuard, isCompactionGuardActive, type ContinuationStates } from "./state";
 import { getIncompleteCount, type Todo } from "./todo";
 
@@ -17,7 +17,7 @@ type Toasts = {
 };
 export type ContinuationEvent = {
   type: string;
-  data?: { sessionID?: string; error?: unknown; item?: { type?: string; payload?: { text?: string } } };
+  data?: { sessionID?: string; error?: unknown; item?: { type?: string; payload?: { text?: string; metadata?: unknown } } };
 };
 
 export type AttachOptions = {
@@ -49,7 +49,7 @@ async function injectContinuation(o: AttachOptions, sessionID: string, now: () =
   }
   s.inFlight = true;
   try {
-    await o.inject(sessionID, withInternalMarker(buildContinuationPrompt(todos)));
+    await o.inject(sessionID, buildContinuationPrompt(todos));
     recordInjected(s, now());
   } catch (error) {
     recordInjectionFailure(s, error, now());
@@ -91,14 +91,16 @@ export async function attachTodoContinuation(o: AttachOptions): Promise<{ dispos
             countdown.cancel(id);
           }
           break;
-        case "session.inbox.enqueued":
-          if (id && d.item?.type === "user") {
+        case "session.inbox.enqueued": {
+          const item = d.item;
+          if (id && (item?.type === "user" || item?.type === "synthetic") && isInternalInjection(item.payload)) {
+            if (countdown.active(id)) cancelCountdown(id);
+          } else if (id && item?.type === "user") {
             pendingQuestions.delete(id);
             if (onUserMessage(o.states.get(id), now()) !== "grace") cancelCountdown(id);
-          } else if (id && d.item?.type === "synthetic" && countdown.active(id) && isInternalSystemDirective(String(d.item.payload?.text ?? ""))) {
-            cancelCountdown(id);
           }
           break;
+        }
         case "session.execution.interrupted":
           if (s) onInterrupted(s, now());
           if (id) cancelCountdown(id);
