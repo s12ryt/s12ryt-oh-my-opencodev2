@@ -36,8 +36,8 @@ describe("statusLine / statusItems", () => {
   });
   it("lists every feature with its description and state", () => {
     expect(statusItems(undefined)).toEqual([
-      { key: "inject", description: "README / AGENTS / rules 注入", on: true },
-      { key: "todoNudge", description: "todo 催促", on: true },
+      { key: "inject", label: "讀檔自動附上 README", description: "agent 第一次讀檔時，自動把專案的 README / AGENTS / 規則檔內容一起附上", on: true },
+      { key: "todoNudge", label: "todo 自動續作", description: "agent 停下來但還有未完成的 todo 時，倒數 2 秒後自動提醒它繼續", on: true },
     ]);
     expect(statusItems({ inject: false })[0].on).toBe(false);
   });

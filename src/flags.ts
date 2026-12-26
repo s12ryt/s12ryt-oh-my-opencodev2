@@ -1,13 +1,13 @@
 // flags.ts — 功能：
-//   FEATURES / FeatureKey：可開關功能清單                 L8-L12
+//   FEATURES / FeatureKey：可開關功能清單（key 供設定檔與 /tk；label / description 顯示在側欄與對話框）   L8-L12
 //   createFlagStore：以 JSON 檔持久化開關（R2 stat 快取）        L19-L49
 //   formatStatus：組狀態文字                              L51-L54
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 export const FEATURES = {
-  inject: { key: "inject", description: "README / AGENTS / rules 注入" },
-  todoNudge: { key: "todoNudge", description: "todo 催促" },
+  inject: { key: "inject", label: "讀檔自動附上 README", description: "agent 第一次讀檔時，自動把專案的 README / AGENTS / 規則檔內容一起附上" },
+  todoNudge: { key: "todoNudge", label: "todo 自動續作", description: "agent 停下來但還有未完成的 todo 時，倒數 2 秒後自動提醒它繼續" },
 } as const;
 export type FeatureKey = keyof typeof FEATURES;
 
@@ -50,6 +50,6 @@ export function createFlagStore(file: string): FlagStore {
 
 export function formatStatus(store: Pick<FlagStore, "get">): string {
   return Object.values(FEATURES)
-    .map((f) => `${f.key}: ${store.get(f.key) ? "on" : "off"} — ${f.description}`)
+    .map((f) => `${f.key}: ${store.get(f.key) ? "on" : "off"} - ${f.description}`)
     .join("\n");
 }

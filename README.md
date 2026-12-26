@@ -82,13 +82,13 @@ cd s12ryt-oh-my-opencodev2 && bun install
 
 ### E. 功能開關：`/tk:<feature>`、側欄開關列、`/omo`
 
-- **用途**：即時開關下列功能，狀態存在 `<專案>/.omo-v2/flags.json`。目前兩個開關：`inject`（E1 讀檔注入）、`todoNudge`（B todo 自動續作）。兩者預設都是 on。
+- **用途**：即時開關下列功能，狀態存在 `<專案>/.omo-v2/flags.json`。目前兩個開關：`inject`（E1 讀檔注入，側欄顯示為「讀檔自動附上 README」）、`todoNudge`（B todo 自動續作，側欄顯示為「todo 自動續作」）。兩者預設都是 on；代號只用於 `flags.json` 與 `/tk`。
 - **怎麼用**：
-  - /tk:inject、/tk:todoNudge：切換該功能，輸入一次切換一次（on → off → on）。切換由 TUI 端直接寫入 `flags.json`，**不會送訊息給 agent、不多佔一輪對話**，結果只以 toast 顯示（如 `inject: off`），側欄該列即時變色。
+  - /tk:inject、/tk:todoNudge：切換該功能，輸入一次切換一次（on → off → on）。切換由 TUI 端直接寫入 `flags.json`，**不會送訊息給 agent、不多佔一輪對話**，結果只以 toast 顯示（如「讀檔自動附上 README: off」），側欄該列即時變色。
   - 沒有裸 `/tk` 指令：輸入 `/tk` 時，TUI 指令候選只會列出 `/tk:inject`、`/tk:todoNudge` 兩個。
-  - TUI 側欄「omo-v2」區塊（排在內建 Context、Limit、MCP 區塊之後）：每個功能一列「• 名稱 on/off」，綠點 = on、灰點 = off；**點該列直接切換**，點標題折疊 / 展開；狀態每秒輪詢一次，所以 `/tk:<feature>` 改了也會跟著變。
+  - TUI 側欄「omo-v2」區塊（排在內建 Context、Limit、MCP 區塊之後）：每個功能一列直白名稱加狀態（如「• 讀檔自動附上 README on」），綠點 = on、灰點 = off；**點該列直接切換**，點標題折疊 / 展開；狀態每秒輪詢一次，所以 `/tk:<feature>` 改了也會跟著變。
     host 的側欄插槽（`sidebar.content`）只有「最前（prepend）/ 最後（append）/ 之前 / 之後」四種定位，同一位置的多個貢獻依插件啟用順序排列；內建的 Context、Limit、MCP 區塊是「最後」群組且先於外掛，所以外掛只能排在整個內容區的最前或最後，無法單獨插在內建 MCP 與內建 Todo 之間。本插件的做法：待辦工具取名 `TodoWrite`（與 host 的 `todowrite` 不同名），host 內建 Todo 區塊只認 `todowrite` 的呼叫紀錄、因此不會出現，側欄順序即為「MCP → omo-v2 → Todo（本插件的清單）」，不需任何設定。
-  - `/omo`（或命令面板搜「omo-v2: feature switches」）：選單列出每個功能與說明，Enter 切換並重新整理，Esc 關閉。
+  - `/omo`（或命令面板搜「omo-v2: feature switches」）：選單以直白名稱列出每個功能與一句說明（講清楚打開後會發生什麼），Enter 切換並重新整理，Esc 關閉。
   - 尚未執行過任何切換時 `flags.json` 不存在，全部以預設 on 顯示。
 - **實現位置**：
   - `src/flags.ts`：`FEATURES`（開關清單與說明，新增開關只要加一列）、`createFlagStore(file)`（讀寫 `flags.json`，以檔案 mtime / size 快取避免重複讀檔）、`formatStatus`。

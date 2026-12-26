@@ -31,7 +31,7 @@ export function featureSection(o: {
   ] });
   const rows = o.items.map((item) => jsx("box", { flexDirection: "row", gap: 1, minWidth: 0, onMouseUp: () => o.onToggleItem(item.key), children: [
     jsx("text", { flexShrink: 0, style: { fg: item.on ? on : muted }, children: "•" }),
-    jsx("text", { style: { fg: base }, wrapMode: "none", truncate: true, flexGrow: 1, flexShrink: 1, minWidth: 0, children: jsx("b", { children: item.key }) }),
+    jsx("text", { style: { fg: base }, wrapMode: "none", truncate: true, flexGrow: 1, flexShrink: 1, minWidth: 0, children: jsx("b", { children: item.label }) }),
     jsx("text", { style: { fg: muted }, wrapMode: "none", flexShrink: 0, children: item.on ? "on" : "off" }),
   ] }));
   return jsx("box", { children: o.open ? [header, ...rows] : [header] });
@@ -72,8 +72,8 @@ type DialogUi = { dialog: { select(options: { title: string; placeholder?: strin
 
 export async function openFeatureDialog(ui: DialogUi, file: string) {
   for (;;) {
-    const options = statusItems(readFlags(file)).map((i) => ({ title: i.key, description: i.description, footer: i.on ? "on" : "off", value: i.key }));
-    const pick = await ui.dialog.select({ title: "omo-v2 features — enter toggles, esc closes", placeholder: "Search features", options });
+    const options = statusItems(readFlags(file)).map((i) => ({ title: i.label, description: i.description, footer: i.on ? "on" : "off", value: i.key }));
+    const pick = await ui.dialog.select({ title: "omo-v2 features: enter toggles, esc closes", placeholder: "Search features", options });
     if (!pick) return;
     toggleFlag(file, pick as FeatureKey);
   }
@@ -151,12 +151,12 @@ export default Plugin.define({
         group: "omo-v2", palette: true, slash: { name: "omo" },
         run: () => openFeatureDialog(ctx.ui as never, file),
       }, ...statusItems(undefined).map((i) => ({
-        id: `omo.toggle.${i.key}`, title: `omo-v2: toggle ${i.key}`, description: i.description,
+        id: `omo.toggle.${i.key}`, title: `omo-v2: toggle ${i.label}`, description: i.description,
         group: "omo-v2", palette: true as const, slash: { name: `tk:${i.key}` },
         run: () => {
           const next = toggleFlag(file, i.key);
           setFlags(next);
-          ctx.ui.toast.show({ message: `${i.key}: ${next[i.key] ? "on" : "off"}` });
+          ctx.ui.toast.show({ message: `${i.label}: ${next[i.key] ? "on" : "off"}` });
         },
       }))],
     }));

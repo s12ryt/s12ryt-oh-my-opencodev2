@@ -1,5 +1,5 @@
 // src/tui.test.ts — TUI 入口測試（側欄開關列 + Todo 清單（排在內建 MCP 之後）+ /omo 對話框 + /tk:<feature> TUI 端切換）
-// L8 mock / L10-L18 load、sleep 與 helpers（El、strings、find）/ L20-L40 palette 與 fakeTuiCtx（含 toast）/ L41-L43 flagsFile、isRow、bullet / L46-L50 id 與 setup / L51-L73 側欄區塊 / L74-L130 todo 清單 / L131-L142 點列切換 / L143-L152 折疊 / L153-L167 /omo 對話框 / L168-L184 /tk 切換 / L185-L216 toast 佇列 / L217-L224 無 location 不佔位
+// L8 mock / L10-L18 load、sleep 與 helpers（El、strings、find）/ L20-L40 palette 與 fakeTuiCtx（含 toast）/ L41-L43 flagsFile、isRow、bullet / L46-L50 id 與 setup / L51-L74 側欄區塊 / L75-L131 todo 清單 / L132-L143 點列切換 / L144-L153 折疊 / L154-L168 /omo 對話框 / L169-L186 /tk 切換 / L187-L218 toast 佇列 / L219-L226 無 location 不佔位
 import { describe, expect, mock, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -62,8 +62,9 @@ describe("tui plugin", () => {
     expect(text.filter((s) => s === "•")).toHaveLength(2);
     expect(text.filter((s) => s === "on")).toHaveLength(2);
     expect(text.some((s) => s.includes("Todo"))).toBe(false);
-    expect(text).toContain("inject");
-    expect(text).toContain("todoNudge");
+    expect(text).toContain("讀檔自動附上 README");
+    expect(text).toContain("todo 自動續作");
+    expect(text.some((s) => s === "inject" || s === "todoNudge")).toBe(false);
     const rows = find(row, isRow);
     expect(rows.map((r) => bullet(r).props.style.fg)).toEqual(["green", "green"]);
     expect(find(row, (e) => e.tag === "box" && e.props.onMouseDown)).toHaveLength(1);
@@ -136,7 +137,7 @@ describe("tui plugin", () => {
     rows[0].props.onMouseUp();
     expect(JSON.parse(readFileSync(flagsFile(directory), "utf8"))).toEqual({ inject: false, todoNudge: true });
     const after = find(claims[0].render({ sessionID: "s1" }), isRow);
-    expect(after.map((r) => strings(r).join(" "))).toEqual(["• inject off", "• todoNudge on"]);
+    expect(after.map((r) => strings(r).join(" "))).toEqual(["• 讀檔自動附上 README off", "• todo 自動續作 on"]);
     expect(after.map((r) => bullet(r).props.style.fg)).toEqual(["muted", "green"]);
     cleanup();
   });
@@ -160,7 +161,7 @@ describe("tui plugin", () => {
     expect(layers[0].commands[0].palette).toBe(true);
     await layers[0].commands[0].run();
     expect(selects).toHaveLength(2);
-    expect(selects[0].options[0]).toEqual({ title: "inject", description: "README / AGENTS / rules 注入", footer: "on", value: "inject" });
+    expect(selects[0].options[0]).toEqual({ title: "讀檔自動附上 README", description: "agent 第一次讀檔時，自動把專案的 README / AGENTS / 規則檔內容一起附上", footer: "on", value: "inject" });
     expect(selects[1].options[0].footer).toBe("off");
     expect(JSON.parse(readFileSync(flagsFile(directory), "utf8"))).toEqual({ inject: false, todoNudge: true });
     cleanup();
@@ -171,15 +172,16 @@ describe("tui plugin", () => {
     const cleanup = tui.default.setup(ctx as never) as unknown as () => void;
     const toggles = layers[0].commands.filter((c: any) => c.slash?.name.startsWith("tk:"));
     expect(toggles.map((c: any) => c.slash.name)).toEqual(["tk:inject", "tk:todoNudge"]);
+    expect(toggles.map((c: any) => c.title)).toEqual(["omo-v2: toggle 讀檔自動附上 README", "omo-v2: toggle todo 自動續作"]);
     toggles[0].run();
     expect(JSON.parse(readFileSync(flagsFile(directory), "utf8"))).toEqual({ inject: false, todoNudge: true });
-    expect(toasts).toEqual([{ message: "inject: off" }]);
-    expect(strings(claims[0].render({ sessionID: "s1" })).join(" ")).toContain("• inject off");
+    expect(toasts).toEqual([{ message: "讀檔自動附上 README: off" }]);
+    expect(strings(claims[0].render({ sessionID: "s1" })).join(" ")).toContain("• 讀檔自動附上 README off");
     toggles[0].run();
     expect(JSON.parse(readFileSync(flagsFile(directory), "utf8"))).toEqual({ inject: true, todoNudge: true });
-    expect(toasts[1]).toEqual({ message: "inject: on" });
+    expect(toasts[1]).toEqual({ message: "讀檔自動附上 README: on" });
     toggles[1].run();
-    expect(toasts[2]).toEqual({ message: "todoNudge: off" });
+    expect(toasts[2]).toEqual({ message: "todo 自動續作: off" });
     cleanup();
   });
   test("shows queued toasts once they are due, each exactly once", async () => {

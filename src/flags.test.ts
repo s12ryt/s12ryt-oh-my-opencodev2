@@ -1,7 +1,8 @@
 // flags.test.ts — 驗證對象：
-//   createFlagStore：開關讀取、設定、JSON 持久化、損壞檔回預設        L14-L39
-//   formatStatus：狀態文字含每個功能與 on/off                       L41-L52
-//   mtime cache（R2）：外部改寫 / 刪檔後仍可見                      L54-L73
+//   createFlagStore：開關讀取、設定、JSON 持久化、損壞檔回預設        L15-L41
+//   formatStatus：狀態文字含每個功能與 on/off                       L42-L54
+//   mtime cache（R2）：外部改寫 / 刪檔後仍可見                      L55-L71
+//   FEATURES：每個功能的直白名稱與一句說明（側欄與對話框顯示）        L73-L80
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -46,6 +47,14 @@ describe("formatStatus", () => {
     expect(text).toContain("off");
     expect(text).toContain("todoNudge");
     expect(text).toContain("on");
+    expect(text).toContain("inject: off - agent 第一次讀檔時，自動把專案的 README / AGENTS / 規則檔內容一起附上");
+  });
+});
+
+describe("FEATURES", () => {
+  test("每個功能都有直白的名稱與一句說明（側欄與對話框顯示名稱，設定檔與 /tk 沿用 key）", () => {
+    expect(FEATURES.inject).toEqual({ key: "inject", label: "讀檔自動附上 README", description: "agent 第一次讀檔時，自動把專案的 README / AGENTS / 規則檔內容一起附上" });
+    expect(FEATURES.todoNudge).toEqual({ key: "todoNudge", label: "todo 自動續作", description: "agent 停下來但還有未完成的 todo 時，倒數 2 秒後自動提醒它繼續" });
   });
 });
 
