@@ -1,9 +1,10 @@
 // src/tui.test.ts — TUI 入口測試（側欄開關列 + Todo 清單（排在內建 MCP 之後）+ /omo 對話框 + /tk:<feature> TUI 端切換）
-// L8 mock / L12-L17 helpers（El、strings、find）/ L20-L38 fakeTuiCtx（含 toast）/ L40-L42 helpers / L45-L48 案例 1 / L50-L71 案例 2 / L73-L107 案例 3 / L109-L119 案例 4 / L121-L129 案例 5 / L131-L144 案例 6 / L146-L161 案例 7 / L163-L170 案例 8
+// L8 mock / L10-L18 load、sleep 與 helpers（El、strings、find）/ L20-L40 palette 與 fakeTuiCtx（含 toast）/ L41-L43 flagsFile、isRow、bullet / L46-L50 id 與 setup / L51-L73 側欄區塊 / L74-L130 todo 清單 / L131-L142 點列切換 / L143-L152 折疊 / L153-L167 /omo 對話框 / L168-L184 /tk 切換 / L185-L216 toast 佇列 / L217-L224 無 location 不佔位
 import { describe, expect, mock, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { cancelToasts, countdownToasts, queueToasts } from "./toast-queue";
 
 mock.module("@opentui/solid/jsx-runtime", () => ({ jsx: (tag: string, props: any) => ({ tag, props }) }));
 const load = () => import("./tui");
@@ -90,11 +91,30 @@ describe("tui plugin", () => {
     expect(all.indexOf("omo-v2")).toBeLessThan(all.indexOf("Todo"));
     const fgOf = (content: string) => find(tree, (e: El) => e.tag === "text" && e.props.children === content)[0].props.style.fg;
     expect([fgOf("make it pass"), fgOf("old idea"), fgOf("ship it")]).toEqual(["yellow", "faint", "muted"]);
+    const completed = find(tree, (e) => e.tag === "text" && e.props.children === "write tests")[0];
+    expect(completed.props.style.strikethrough).toBe(true);
+    const cancelled = find(tree, (e) => e.tag === "text" && e.props.children === "old idea")[0];
+    expect(cancelled.props.style.strikethrough).toBe(true);
     const todoHeader = () => find(tree, (e: El) => e.tag === "box" && e.props.onMouseDown && strings(e).includes("Todo"))[0];
     todoHeader().props.onMouseDown();
     tree = claims[0].render({ sessionID: "s1" });
     expect(strings(todoHeader())).toEqual(["▶", "Todo", " (2 remaining)"]);
     expect(strings(tree).join(" ")).not.toContain("ship it");
+    mkdirSync(join(directory, ".omo-v2", "todos"), { recursive: true });
+    writeFileSync(join(directory, ".omo-v2", "todos", "s2.json"), JSON.stringify([
+      { content: "other session one", status: "pending" },
+      { content: "other session two", status: "pending" },
+      { content: "other session three", status: "pending" },
+    ]));
+    tree = claims[0].render({ sessionID: "s2" });
+    await sleep(30);
+    tree = claims[0].render({ sessionID: "s2" });
+    expect(strings(tree).join(" ")).toContain("[ ] other session one");
+    expect(strings(tree)).toContain("▼");
+    tree = claims[0].render({ sessionID: "s1" });
+    await sleep(30);
+    tree = claims[0].render({ sessionID: "s1" });
+    expect(strings(tree)).toContain("▶");
     todoHeader().props.onMouseDown();
     tree = claims[0].render({ sessionID: "s1" });
     expect(strings(tree).join(" ")).toContain("ship it");
@@ -103,7 +123,9 @@ describe("tui plugin", () => {
     tree = claims[0].render({ sessionID: "s1" });
     expect(strings(todoHeader())).toEqual(["Todo"]);
     expect(strings(tree).join(" ")).toContain("[✓] ship it");
-    expect(strings(claims[0].render({ sessionID: "s2" })).join(" ")).not.toContain("Todo");
+    claims[0].render({ sessionID: "s2" });
+    await sleep(30);
+    expect(strings(claims[0].render({ sessionID: "s2" })).join(" ")).toContain("other session one");
     cleanup();
   });
   test("clicking a row toggles that feature and the bullet turns grey", async () => {
@@ -158,6 +180,38 @@ describe("tui plugin", () => {
     expect(toasts[1]).toEqual({ message: "inject: on" });
     toggles[1].run();
     expect(toasts[2]).toEqual({ message: "todoNudge: off" });
+    cleanup();
+  });
+  test("shows queued toasts once they are due, each exactly once", async () => {
+    const { ctx, claims, directory, toasts } = fakeTuiCtx();
+    const tui = await load();
+    const cleanup = tui.default.setup(ctx as never) as unknown as () => void;
+    const now = Date.now();
+    queueToasts(join(directory, ".omo-v2", "toasts.json"), countdownToasts("s1", now, 3), now);
+    claims[0].render({ sessionID: "s1" });
+    await sleep(30);
+    claims[0].render({ sessionID: "s1" });
+    await sleep(30);
+    expect(toasts).toEqual([{ title: "Todo Continuation", message: "Resuming in 2s... (3 tasks remaining)", variant: "warning", duration: 900 }]);
+    await sleep(1100);
+    claims[0].render({ sessionID: "s1" });
+    await sleep(30);
+    expect(toasts.map((t) => t.message)).toEqual(["Resuming in 2s... (3 tasks remaining)", "Resuming in 1s... (3 tasks remaining)"]);
+    cleanup();
+  });
+  test("never shows a toast that was cancelled before it was due", async () => {
+    const { ctx, claims, directory, toasts } = fakeTuiCtx();
+    const tui = await load();
+    const cleanup = tui.default.setup(ctx as never) as unknown as () => void;
+    const file = join(directory, ".omo-v2", "toasts.json");
+    const now = Date.now();
+    queueToasts(file, countdownToasts("s1", now + 80, 2), now);
+    cancelToasts(file, "s1", now);
+    claims[0].render({ sessionID: "s1" });
+    await sleep(200);
+    claims[0].render({ sessionID: "s1" });
+    await sleep(30);
+    expect(toasts).toEqual([]);
     cleanup();
   });
   test("without a location nothing is claimed", async () => {

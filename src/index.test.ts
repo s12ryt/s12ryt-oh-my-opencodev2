@@ -1,12 +1,12 @@
 // 入口 smoke 測試
 // L11-L79 fakeCtx：假 ctx（location / tool.transform + tool.hook（editor.list 可注入 host 既有工具）/ command / session.prompt + session.hook + session.synthetic / event.subscribe 可推送 / rpc.register / plugin.list）
-// L81-L83 案例：plugin.id；L84-L133 案例：覆蓋 read/edit/webfetch、tool/session hook、事件訂閱 3 次、只註冊 /ralph-loop /cancel-ralph（/tk:<feature> 已移到 TUI）、idle 續作走 synthetic、R9 session.deleted 清理後可再次續作、cleanup 可執行
-// L135-L173 案例：E1 read 注入 README、E2 todoNudge off 不續作、系統提示狀態列、rpc status、context hook 刪 skill + 改名；L175-L194 案例：host 未提供 todo 工具（todowrite / TodoWrite）才自帶 TodoWrite、續作讀自身儲存、session.deleted 清 todo 檔
+// L81-L83 案例：plugin.id；L84-L133 案例：覆蓋 read/edit/webfetch、tool/session hook、事件訂閱 5 次、註冊 /stop-continuation /ralph-loop /cancel-ralph（/tk:<feature> 已移到 TUI）、idle 續作走 synthetic、R9 session.deleted 清理後可再次續作、cleanup 可執行；L135-L164 案例：ralph loop（/ralph-loop 啟動、idle 注入續作、/cancel-ralph 清除、完成 promise 結束）
+// L165-L204 案例：E1 read 注入 README、E2 todoNudge off 不續作、系統提示狀態列、rpc status、context hook 刪 skill + 改名；L205-L225 案例：host 未提供 todo 工具（todowrite / TodoWrite）才自帶 TodoWrite、續作讀自身儲存、session.deleted 清 todo 檔
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import plugin from "./index";
+import plugin, { createPlugin } from "./index";
 
 function fakeCtx(promptCalls: unknown[], synthCalls: unknown[], rpcDefs: unknown[], existing: Array<{ name: string }> = []) {
   const tools: Array<{ name: string; execute: (input: unknown, context: { sessionID: string }) => Promise<unknown> }> = [];
@@ -86,14 +86,14 @@ describe("plugin entry", () => {
     const synth: unknown[] = [];
     const rpcDefs: unknown[] = [];
     const { ctx, removed, added, cmds, hooks, sessionHooks, runToolHook, runSessionHook, subscribes, pushEvent } = fakeCtx(calls, synth, rpcDefs);
-    const cleanup = await plugin.setup(ctx as never);
-    expect(subscribes.length).toBe(3);
+    const cleanup = await createPlugin({ sleep: async () => {} }).setup(ctx as never);
+    expect(subscribes.length).toBe(5);
     expect(removed).toEqual(["read", "edit", "webfetch"]);
     expect(added).toEqual(["read", "edit", "webfetch", "skill_find", "skill_use", "skill_resource", "TodoWrite"]);
     expect(Object.keys(hooks).sort()).toEqual(["execute.after", "execute.before"]);
     expect(Object.keys(sessionHooks).sort()).toEqual(["context", "experimental.idle"]);
     expect(sessionHooks.context.length).toBe(2);
-    expect(cmds.map((c) => c.name)).toEqual(["ralph-loop", "cancel-ralph"]);
+    expect(cmds.map((c) => c.name)).toEqual(["stop-continuation", "ralph-loop", "cancel-ralph"]);
 
     const idle = (background: unknown[]) => runSessionHook("experimental.idle", { sessionID: "s1", background });
     await idle([]);
@@ -104,7 +104,7 @@ describe("plugin entry", () => {
       sessionID: "s1",
       input: { todos: [{ content: "write tests", status: "pending" }] },
     });
-    await idle([{ kind: "shell" }]);
+    await idle([{ kind: "shell", sessionID: "s1", shellID: "sh", command: "x" }]);
     expect(synth.length).toBe(0);
     await idle([]);
     expect(synth.length).toBe(1);
@@ -112,9 +112,9 @@ describe("plugin entry", () => {
     expect(nudge.sessionID).toBe("s1");
     expect(nudge.text).toContain("TODO CONTINUATION");
     expect(nudge.text).toContain("[pending] write tests");
-    await cmds[1].execute({ sessionID: "s1", prompt: "/cancel-ralph", delivery: { kind: "inbox" } });
+    await cmds[0].execute({ sessionID: "s1", prompt: "/stop-continuation", delivery: { kind: "inbox" } });
     expect(calls.length).toBe(1);
-    expect((calls[0] as { text: string }).text).toContain("cancelled");
+    expect((calls[0] as { text: string }).text).toContain("Stop all continuation mechanisms");
     expect(synth.length).toBe(1);
 
     pushEvent({ type: "session.deleted", data: { sessionID: "s1" } });
@@ -132,6 +132,36 @@ describe("plugin entry", () => {
     await (cleanup as () => Promise<void>)();
   });
 
+  test("ralph loop: /ralph-loop arms the loop, continues on idle, /cancel-ralph clears it, completion promise ends it", async () => {
+    const calls: unknown[] = [];
+    const { ctx, cmds, runSessionHook, pushEvent } = fakeCtx(calls, [], []);
+    const cleanup = await createPlugin({ sleep: async () => {} }).setup(ctx as never);
+    const stateFile = join((ctx.location as { directory: string }).directory, ".omo-v2", "ralph-loop.local.md");
+    const command = (index: number, text: string) => cmds[index].execute({ sessionID: "s1", prompt: text, delivery: { kind: "inbox" } });
+    const idle = () => runSessionHook("experimental.idle", { sessionID: "s1", background: [] });
+    const lastPrompt = () => (calls.at(-1) as { text: string }).text;
+
+    await command(1, '/ralph-loop "ship it" --max-iterations=2');
+    expect(readFileSync(stateFile, "utf8")).toContain('session_id: "s1"');
+    expect(lastPrompt()).toContain('<user-task>\n"ship it" --max-iterations=2\n</user-task>');
+    await idle();
+    expect(calls.length).toBe(2);
+    expect(lastPrompt()).toContain("[SYSTEM DIRECTIVE: OH-MY-OPENCODE - RALPH LOOP 2/2]");
+
+    await command(2, "/cancel-ralph");
+    expect(existsSync(stateFile)).toBe(false);
+    expect(lastPrompt()).toContain("Cancel the currently active Ralph Loop");
+    await idle();
+    expect(calls.length).toBe(3);
+
+    await command(1, "/ralph-loop ship it again");
+    pushEvent({ type: "session.text.delta", data: { sessionID: "s1", delta: "done <promise>DONE</promise>" } });
+    await new Promise((r) => setTimeout(r, 15));
+    await idle();
+    expect(existsSync(stateFile)).toBe(false);
+    expect(calls.length).toBe(4);
+    await (cleanup as () => Promise<void>)();
+  });
   test("injects README into read output, honors todoNudge off, pushes status block, exposes rpc status", async () => {
     const calls: unknown[] = [];
     const synth: unknown[] = [];
@@ -175,10 +205,10 @@ describe("plugin entry", () => {
   test("registers its own TodoWrite only when the host provides no todo tool, and continues from the stored list", async () => {
     const synth: unknown[] = [];
     const a = fakeCtx([], synth, []);
-    await plugin.setup(a.ctx as never);
+    await createPlugin({ sleep: async () => {} }).setup(a.ctx as never);
     const todo = a.tools.find((t) => t.name === "TodoWrite")!;
     await todo.execute({ todos: [{ content: "stored task", status: "pending" }] }, { sessionID: "ses_9" });
-    const file = join(a.ctx.location.directory, ".omo-v2", "todos", "ses_9.json");
+    const file = join(a.ctx.location.directory, ".omo-v2", "todos", "v2-c2VzXzk.json");
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual([{ content: "stored task", status: "pending" }]);
     await a.runSessionHook("experimental.idle", { sessionID: "ses_9", background: [] });
     expect(synth.length).toBe(1);

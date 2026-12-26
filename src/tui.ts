@@ -1,13 +1,14 @@
 // src/tui.ts — TUI 入口（@opencode/plugin/tui）：側欄功能開關列 + Todo 清單（append；排在內建 Context、Limit、MCP 之後，比照 host 的 MCP / Todo 區塊）+ /omo 對話框 + /tk:<feature> 切換（TUI 端直接寫 flags.json、toast 回覆，不送訊息給 agent）
-// L3-L10 imports / L12-L14 型別（Palette、Theme、paletteOf）/ L17-L37 featureSection / L39 TODO_SYMBOL + L40-L68 todoSection / L70 DialogUi + L72-L79 openFeatureDialog / L81-L153 入口
+// L3-L11 imports / L13-L16 型別（Palette、Theme、paletteOf）/ L18-L38 featureSection / L40 TODO_SYMBOL + L41-L69 todoSection / L71 DialogUi + L73-L168 入口（openFeatureDialog：側欄 append、todo 輪詢、toast 佇列、session 切換、/omo 對話框）
 import { Plugin } from "@opencode/plugin/tui";
 import { jsx } from "@opentui/solid/jsx-runtime";
 import { createSignal } from "solid-js";
 import { join } from "node:path";
 import type { FeatureKey } from "./flags";
 import { type Flags, readFlags, statusItems, toggleFlag, type StatusItem } from "./statusline";
-import type { Todo } from "./todo-continuation";
+import type { Todo } from "./continuation/todo";
 import { loadTodos } from "./tools/todo";
+import { readToasts } from "./toast-queue";
 
 type Palette = { text?: { base?: string; muted?: string; faint?: string; feedback?: { success?: { base?: string }; warning?: { base?: string } } } };
 type Theme = Palette & { surface?: (name: string) => Palette | undefined };
@@ -60,7 +61,7 @@ export function todoSection(o: { todos: Todo[]; pal: Palette; open: boolean; onT
       flexDirection: "row", gap: 0,
       children: [
         jsx("text", { flexShrink: 0, style: { fg: fgOf(t) }, children: TODO_SYMBOL[t.status] ?? "[ ]" }),
-        jsx("text", { flexGrow: 1, wrapMode: "word", style: { fg: fgOf(t) }, children: t.content }),
+        jsx("text", { flexGrow: 1, wrapMode: "word", style: { fg: fgOf(t), ...(t.status === "completed" || t.status === "cancelled" ? { strikethrough: true } : {}) }, children: t.content }),
       ],
     })
   );
@@ -88,8 +89,21 @@ export default Plugin.define({
     const pal = paletteOf(ctx.theme as Theme | undefined);
     const [flags, setFlags] = createSignal<Flags | undefined>(readFlags(file));
     const [open, setOpen] = createSignal(true);
-    const [todoOpen, setTodoOpen] = createSignal(true);
+    const [todoOpenBySession, setTodoOpenBySession] = createSignal<Record<string, boolean>>({});
     let session = "";
+    const toastsFile = join(dir, ".omo-v2", "toasts.json");
+    const shownToasts = new Set<string>();
+    const flushToasts = () => {
+      const now = Date.now();
+      const queued = readToasts(toastsFile, now);
+      const live = new Set(queued.map((t) => t.id));
+      for (const id of shownToasts) if (!live.has(id)) shownToasts.delete(id);
+      for (const t of queued) {
+        if (t.at > now || shownToasts.has(t.id)) continue;
+        shownToasts.add(t.id);
+        ctx.ui.toast.show({ title: t.title, message: t.message, variant: t.variant, duration: t.duration });
+      }
+    };
     const [todos, setTodos] = createSignal<{ session: string; list: Todo[] }>({ session: "", list: [] });
     const refresh = () => {
       const next = readFlags(file);
@@ -97,6 +111,7 @@ export default Plugin.define({
       const list = session ? (loadTodos(todosDir, session) ?? []) : [];
       const cur = todos();
       if (cur.session !== session || JSON.stringify(cur.list) !== JSON.stringify(list)) setTodos({ session, list });
+      flushToasts();
     };
     const timer = setInterval(refresh, ctx.options?.pollMs ?? 1000);
     timer.unref?.();
@@ -124,7 +139,7 @@ export default Plugin.define({
                 refresh();
               },
             }),
-            ...(list.length ? [todoSection({ todos: list, pal, open: todoOpen(), onToggleHeader: () => setTodoOpen(!todoOpen()) })] : []),
+            ...(list.length ? [todoSection({ todos: list, pal, open: todoOpenBySession()[input.sessionID] ?? true, onToggleHeader: () => setTodoOpenBySession((s) => ({ ...s, [input.sessionID]: !(s[input.sessionID] ?? true) })) })] : []),
           ],
         });
       },

@@ -69,7 +69,7 @@ cd s12ryt-oh-my-opencodev2 && bun install
 | A5 | 覆蓋 `webfetch`（擋跨網域重新導向） | 自動 | `hooks/webfetch.ts` |
 | A6 | `write` 未讀既有檔保護 | 自動 | `hooks/write-guard.ts` |
 | A7 | 寫入復原（JSON 修復、註解警告、寬鬆 edit） | 自動 | `hooks/recovery.ts` |
-| B | todo 自動續作 | 自帶 `TodoWrite` 工具（即 todowrite；host 2.4.3 預設不提供；host 有提供時不重複註冊）；側欄「Todo」清單；`/ralph-loop`、`/cancel-ralph`；受 `todoNudge` 開關 | `todo-continuation.ts`、`ralph-command.ts`、`tools/todo.ts`、`tui.ts` |
+| B | todo 自動續作 | 自帶 `TodoWrite` 工具（即 todowrite；host 2.4.3 預設不提供；host 有提供時不重複註冊）；側欄「Todo」清單；閒置且還有未完成項目時倒數 2 秒（toast）後自動續作；`/stop-continuation`、`/ralph-loop`、`/cancel-ralph`；todo 續作受 `todoNudge` 開關 | `continuation/`、`ralph/`、`commands/`、`toast-queue.ts`、`tools/todo.ts`、`tui.ts` |
 | C | 桌面通知 | 自動 | `notify.ts` |
 | C + E | 狀態列 | 自動（系統提示）、RPC `s12ryt-omo-v2.status`、TUI 側欄 | `status.ts`、`tui.ts` |
 | D | skill 三工具 | 模型呼叫 `skill_find` / `skill_use` / `skill_resource` | `skill-tools.ts` |
@@ -144,19 +144,24 @@ cd s12ryt-oh-my-opencodev2 && bun install
 - **怎麼用**：自動。修復後會在工具輸出附加 `[repaired invalid JSON: removed trailing commas / code fence]` 或 `[warning: unbalanced block comment in file]`。
 - **實現位置**：`src/hooks/recovery.ts` 的 `attachRecovery(tool)`（`ctx.tool.hook("execute.after")`，只處理 `.json` 與 `.ts/.tsx/.js/.jsx/.css/.c/.cpp`）；純函式 `repairJson`、`unbalancedComment`、`relaxedEdit`（供 `tools/edit.ts` 使用）。
 
-### B. todo 自動續作（自帶 `TodoWrite`、`/ralph-loop`、`/cancel-ralph`）
+### B. todo 自動續作（自帶 `TodoWrite`、`/stop-continuation`、`/ralph-loop`、`/cancel-ralph`）
 
-- **用途**：session 閒置（模型停下來）但 todo 清單還有未完成項目時，自動送一段系統指示要模型繼續做，直到全部完成。omo 原版的 ralph loop 已棄用，這裡移植的是它現行的 `todo-continuation-enforcer`。
-- **自帶 `TodoWrite`**：OpenCode 2.4.3 把內建 `todowrite` 工具放在實驗旗標 `todo` 之後、預設不註冊，模型沒有待辦清單可用。本插件在 host 沒有提供時自帶這個工具，參數相同（`{ todos: [{ content, status }] }`），名稱取 `TodoWrite`（大小寫不同即不同名）：host 內建的 Todo 側欄只認 `todowrite` 的呼叫紀錄，所以不會被插件喚醒、也不需手動關閉，清單改由本插件顯示在 omo-v2 區塊下方。想在提示詞裡指定時請寫 `TodoWrite`（模型多半也能把 `todowrite` 對應過來）。若自行在 `opencode.json` 設 `"experimental": { "todo": true }`，host 的 `todowrite` 會回來（插件檢查到 host 已提供就不重複註冊），此時 host 內建 Todo 區塊才會再出現，可用 `"-opencode.sidebar.todo"` 關閉。
-- **側欄 Todo 清單**：`src/tui.ts` 的 `todoSection` 讀取 `<專案>/.omo-v2/todos/<sessionID>.json`，每秒輪詢；外觀比照 host 內建 Todo 區塊：標題「Todo」、超過 2 條才可折疊（▼ / ▶）、折疊時顯示「 (N remaining)」、`[ ]` pending、`[•]` in_progress（警告色）、`[✓]` completed、`[-]` cancelled（faint 色）；沒有 todo 時不顯示。
-- **怎麼用**：預設啟用（可用 `/tk:todoNudge` 關閉）。模型呼叫 `TodoWrite` 即建立 / 更新本 session 的清單（每次送出完整清單；`status` 為 `pending` / `in_progress` / `completed` / `cancelled`），側欄「Todo」清單會顯示（本插件的清單，接在 omo-v2 區塊下方）。`/cancel-ralph` 停止本 session 的自動續作；`/ralph-loop` 重新啟動。停止狀態以 session 為單位，session 結束即恢復。
-- **實現位置**：`src/todo-continuation.ts`
-  - `attachTodoContinuation(session, tool, state, nudge, options)`：`ctx.session.hook("experimental.idle")`（先經 `options.todos` 讀取插件自身儲存的清單；背景工作仍在執行時不續作）＋ `ctx.tool.hook("execute.after")` 追蹤 `todowrite` / `TodoWrite` 的清單（host 或插件提供的版本皆適用；V2 沒有 todo API）。
-  - `src/tools/todo.ts` `makeTodoTool(dir)`：插件自帶的 `TodoWrite`，`execute` 把清單寫入 `<專案>/.omo-v2/todos/<sessionID>.json`，結果文字放在 `content`（比照 host：`Todos updated: 1/3 completed, …`／`Todos cleared`）並帶 `metadata.todos`；`src/index.ts` 在 `tool.transform` 內以 `ed.list()` 檢查，host 已提供 `todowrite` 或 `TodoWrite` 時不重複註冊。
-  - `decide(state, now, backgroundCount)` 決定是否續作：已停止 / 全部完成 / 無 todo → 跳過；冷卻 5 秒（失敗每次加倍，最多 2⁵）；同一清單連續 3 次未變化（停滯）或連續失敗 5 次 → 停止（5 分鐘後重置）。
-  - 續作訊息 `buildContinuationPrompt`：`[SYSTEM DIRECTIVE: S12RYT-OH-MY-OPENCODEV2 - TODO CONTINUATION]` + 進度 `[Status: done/total completed, N remaining]` + `Remaining tasks:` 清單，以 `ctx.session.synthetic` 送入同一 session。
-  - 多個插件實例（多個 location runtime）共用 `.omo-v2/continuation/` 的 claim 檔（`src/claim.ts`），同一次閒置只續作一次。
-  - `src/ralph-command.ts`：`makeRalphCommands(state, reply)` 產生兩個指令。
+- **用途**：session 閒置（模型停下來）但 todo 清單還有未完成項目時，先倒數 2 秒並在畫面提示，期間沒有任何新活動就自動送一段系統指示要模型繼續做。行為與文字都對齊 omo v1：todo 續作照 oh-my-openagent 5.1.30 的 `todo-continuation-enforcer`，`/ralph-loop` 照 oh-my-opencode 4.0.0 的 `ralph-loop`（5.1.30 已移除 ralph loop 本體，只在 `/stop-continuation` 的說明裡留下一句）。
+- **自帶 `TodoWrite`**：OpenCode 2.4.3 把內建 `todowrite` 工具放在實驗旗標 `todo` 之後、預設不註冊，模型沒有待辦清單可用。本插件在 host 沒有提供時自帶這個工具，參數比照 host 的 `todowrite`，並多一個選填的 `priority`（`{ todos: [{ content, status, priority? }] }`，`priority` 為 `high` / `medium` / `low`），名稱取 `TodoWrite`（大小寫不同即不同名）：host 內建的 Todo 側欄只認 `todowrite` 的呼叫紀錄，所以不會被插件喚醒、也不需手動關閉，清單改由本插件顯示在 omo-v2 區塊下方。工具描述與 omo 的 `todo-description-override` 逐字相同：每個待辦標題要寫出 WHERE / WHY / HOW / 預期結果，一個待辦是 1–3 次工具呼叫就能完成的小步，同時只有一個 `in_progress`。想在提示詞裡指定時請寫 `TodoWrite`（模型多半也能把 `todowrite` 對應過來）。若自行在 `opencode.json` 設 `"experimental": { "todo": true }`，host 的 `todowrite` 會回來（插件檢查到 host 已提供就不重複註冊），此時 host 內建 Todo 區塊才會再出現，可用 `"-opencode.sidebar.todo"` 關閉。
+- **側欄 Todo 清單**：`src/tui.ts` 的 `todoSection` 讀取 `<專案>/.omo-v2/todos/` 底下的 session 專屬 Todo 檔（新格式為編碼後的 session ID，並相容讀取舊版 sanitized 路徑），每秒輪詢；外觀比照 host 內建 Todo 區塊：標題「Todo」、超過 2 條才可折疊（▼ / ▶）、折疊時顯示「 (N remaining)」、`[ ]` pending、`[•]` in_progress（警告色）、`[✓]` completed（刪除線）、`[-]` cancelled（刪除線）；沒有 todo 時不顯示。折疊狀態以 session 為單位保存，切換 session 不會串用。
+- **怎麼用**：預設啟用（可用 `/tk:todoNudge` 關閉）。模型呼叫 `TodoWrite` 即建立 / 更新本 session 的清單（每次送出完整清單；`status` 為 `pending` / `in_progress` / `completed` / `cancelled`），側欄「Todo」清單會顯示（本插件的清單，接在 omo-v2 區塊下方）。
+  - **續作流程**（每次 session 閒置時判斷）：還有未完成項目 → toast「Todo Continuation / Resuming in 2s... (N tasks remaining)」倒數 2 秒 → 這 2 秒內有新輸入、模型開始輸出或任何工具開始執行就取消 → 沒被取消才送 `[SYSTEM DIRECTIVE: OH-MY-OPENCODE - TODO CONTINUATION]`（附 `[Status: X/Y completed, N remaining]` 與剩餘清單），在同一輪執行內接續，不多佔一輪對話；兩次續作至少間隔 5 秒。
+  - **不續作的情況**：剛被使用者手動中斷、模型撞到 token 上限或 400 / 422 錯誤、模型問了問題還沒被回答、session 自己還有背景工作在跑、剛做完上下文壓縮（60 秒內）、送出續作後模型有回應但清單連續 3 次沒有進展、連續失敗 5 次，或已執行 `/stop-continuation`。
+  - `/stop-continuation`：停止本 session 的 todo 續作並取消 ralph loop，再把 omo 原版的停止範本送給模型。停止狀態以 session 為單位，session 結束即清除。
+  - `/ralph-loop "任務" [--completion-promise=TEXT] [--max-iterations=N] [--strategy=reset|continue]`：啟動 ralph loop。模型認為任務已完全完成時要輸出 `<promise>承諾文字</promise>`（預設 `DONE`）；沒有輸出就會在每次閒置時再送一次 `[SYSTEM DIRECTIVE: OH-MY-OPENCODE - RALPH LOOP N/M]` 要它繼續，最多 N 次（預設 100）。每次迭代與結束都有 toast（`Ralph Loop / Iteration N/M`、`Ralph Loop Complete!`、`Ralph Loop Stopped`）。`--strategy=reset` 每一輪改開一個子 session，預設 `continue` 在同一個 session 續作。
+  - `/cancel-ralph`：取消 ralph loop。手動中斷該 session 也會結束 loop。
+- **實現位置**：`src/continuation/`
+  - `attach.ts` `attachTodoContinuation({ session, tool, event, states, loadTodos, inject, toasts, sleep })`：`ctx.session.hook("experimental.idle")`（`background` 列出 session 自己還在跑的工作時不續作，等它結束再判斷）＋ `ctx.event.subscribe`（使用者輸入、模型活動、中斷、失敗、上下文壓縮、session 刪除等事件）＋ `ctx.tool.hook("execute.before" / "execute.after")`（任何工具開始或結束都視為活動並取消倒數；追蹤 `question` 工具是否已被回答，以及 `todowrite` / `TodoWrite` 的最新清單）。
+  - `idle.ts` `evaluateIdle`：照原版 `handleSessionIdle` 的順序判斷要不要倒數；`progress.ts` `trackContinuationProgress`（續作被回應卻沒進展才計停滯）；`state.ts`（每 session 狀態、compaction guard、10 分鐘未存取即清除）；`detect.ts`（token 上限 / 不可恢復錯誤）；`countdown.ts`（可取消的 2 秒倒數）；`prompt.ts`（原版逐字訊息 + 進度 + 剩餘清單）；`lifecycle.ts`、`events.ts`、`todo.ts`、`constants.ts`。
+  - `src/tools/todo.ts` `makeTodoTool(dir)`：插件自帶的 `TodoWrite`，`execute` 把清單寫入 `<專案>/.omo-v2/todos/v2-<base64url(sessionID)>.json`（每次完整覆寫、原子寫入；舊版 sanitized 檔名仍可讀取），結果文字放在 `content`（比照 host：`Todos updated: 1/3 completed, …`／`Todos cleared`）並帶 `metadata.todos`；描述在 `src/tools/todo-description.ts`（omo 原文逐字）；`src/index.ts` 在 `tool.transform` 內以 `ed.list()` 檢查，host 已提供 `todowrite` 或 `TodoWrite` 時不重複註冊。
+  - `src/toast-queue.ts`：server 端把 toast 寫進 `<專案>/.omo-v2/toasts.json`（原子寫入、過期即丟、倒數取消時撤回），`src/tui.ts` 在每秒輪詢時讀取並以 `ctx.ui.toast.show` 顯示。V2 的 server 插件沒有直接發 toast 的 API（原版用 `ctx.client.tui.showToast`），所以最多晚 1 秒出現。
+  - `src/ralph/`：`state.ts`（`.omo-v2/ralph-loop.local.md`，沿用原版 frontmatter 格式；session 刪除或手動中斷時清除）、`detect.ts`（以 `session.text.delta` 累積的文字比對 `<promise>…</promise>`）、`loop.ts` `createRalphLoop`（閒置時的完成 / 上限 / 續作判斷）、`attach.ts`、`arguments.ts`（原版 `parseRalphLoopArguments`）。
+  - `src/commands/`：`templates.ts`（`/stop-continuation`、`/ralph-loop`、`/cancel-ralph` 的範本與 ralph 續作訊息，omo 原文逐字）、`loop-commands.ts` `makeLoopCommands({ states, ralph, reply })`：三個指令都把範本以 prompt 送給模型（同原版），`/ralph-loop` 另外接上 `<user-task>` 參數。
 
 ### C. 桌面通知
 
@@ -215,20 +220,23 @@ cd s12ryt-oh-my-opencodev2 && bun install
 | `tool-output/` | 被截斷的工具輸出全文 | A2 | A2 |
 | `images/` | 縮圖快取 | A1 | A1 |
 | `notify/` | 通知去重 claim（5 秒） | C | C |
-| `continuation/` | 自動續作去重 claim（冷卻期內） | B | B |
-| `todos/` | 每 session 的 todo 清單（`<sessionID>.json`） | B（續作判斷、通知前的未完成檢查） | B（插件自帶的 `TodoWrite`；`session.deleted` 時刪除） |
+| `todos/` | 每 session 的 todo 清單（`v2-<base64url(sessionID)>.json`，並相容讀取舊版 sanitized 檔名） | B（續作判斷、通知前的未完成檢查、TUI 側欄） | B（插件自帶的 `TodoWrite`；`session.deleted` 時刪除） |
+| `toasts.json` | 待顯示的 toast 佇列（續作倒數、ralph 迭代） | B（TUI 每秒輪詢後顯示） | B |
+| `ralph-loop.local.md` | ralph loop 狀態（`active`、`iteration`、`max_iterations`、`completion_promise`、`session_id` 等；本文為原任務） | B | B（`/ralph-loop` 寫入；完成、達上限、`/cancel-ralph`、`/stop-continuation`、session 刪除或手動中斷時清除） |
 
 ## 專案結構
 
 ```
 src/
   index.ts            入口：Plugin.define，setup 接上所有模組，cleanup 釋放
-  tui.ts              TUI 入口（@opencode/plugin/tui）：側欄開關列 + Todo 清單 + /omo 對話框 + /tk:<feature> 切換（toast，不送訊息）
+  tui.ts              TUI 入口（@opencode/plugin/tui）：側欄開關列 + Todo 清單 + toast 佇列顯示 + /omo 對話框 + /tk:<feature> 切換（toast，不送訊息）
   flags.ts            開關定義與 flags.json 存取
   statusline.ts       TUI 用：readFlags / statusItems / statusLine / toggleFlag
   status.ts           系統提示狀態列 + RPC status
-  todo-continuation.ts  B：todo 自動續作
-  ralph-command.ts    B：/ralph-loop、/cancel-ralph
+  continuation/       B：todo 自動續作（狀態機、事件、倒數、閒置判斷、注入）
+  ralph/              B：ralph loop（狀態檔、完成偵測、迭代、參數解析）
+  commands/           B：/stop-continuation、/ralph-loop、/cancel-ralph 與原版指令範本
+  toast-queue.ts      B：toast 佇列（server 寫入 .omo-v2/toasts.json，TUI 顯示）
   notify.ts           C：桌面通知
   inject.ts           E1：讀檔注入
   skill-tools.ts      D：skill 三工具
@@ -239,6 +247,7 @@ src/
   tools/read.ts       A1：覆蓋 read
   tools/edit.ts       A1：覆蓋 edit
   tools/todo.ts       B：自帶 TodoWrite（即 todowrite；清單存 .omo-v2/todos/）
+  tools/todo-description.ts B：TodoWrite 工具描述（omo todo-description-override 原文逐字）
   hooks/image.ts      A1：圖片縮放（sharp）
   hooks/truncate.ts   A2：輸出截斷
   hooks/result-text.ts A1 / A2 / A7 / E1：工具結果文字讀寫（result.content 字串 / text part 陣列）
@@ -249,7 +258,7 @@ src/
 tests/                CI 工作流與執行期相依的後設測試
 ```
 
-每個 `src/*.ts` 都有對應的 `*.test.ts`（bun:test）；檔頭 1–35 行標註各功能的行號。
+每個模組都有 bun:test 測試（與模組同目錄的 `*.test.ts`，部分小模組共用一個測試檔）；檔頭 1–35 行標註各功能的行號。
 
 ## 測試
 
@@ -294,4 +303,4 @@ bunx tsc --noEmit # 型別檢查
 
 ## 來源
 
-功能行為參考 oh-my-openagent 5.1.30（`todo-continuation-enforcer`、`directoryReadmeInjector` / `directoryAgentsInjector` / `rulesInjector`、`session-notification`、`auto-update-checker`）與 opencode-skillful 1.2.5 原始碼；兩者皆為 V1 插件，本插件以 `@opencode/plugin` 2.x API 重寫，未包含其原始碼。
+功能行為參考 oh-my-openagent 5.1.30（`todo-continuation-enforcer`、`directoryReadmeInjector` / `directoryAgentsInjector` / `rulesInjector`、`session-notification`、`auto-update-checker`）與 opencode-skillful 1.2.5 原始碼；兩者皆為 V1 插件，本插件以 `@opencode/plugin` 2.x API 重寫，未包含其原始碼。 todo 模組（B）的行為與逐字文字另以 omo v1 為準：`todo-continuation-enforcer`、`todo-description-override`、`stop-continuation` 取自 oh-my-openagent 5.1.30，`ralph-loop` 取自 oh-my-opencode 4.0.0（5.1.30 已移除 ralph loop 本體）。
